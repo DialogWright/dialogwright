@@ -3147,13 +3147,15 @@ describe('journeys', () => {
   });
 
   it('unanswered_question is offered at the root and in a journey, its note recording the journey the call is in', async () => {
-    const h = harness([DROPPED, [text('We do not mend brass, I am afraid.'), call('g1', 'unanswered_question', { question: 'Whether brass is mended' }), done('tool')]], { edit: withJourneys, jev: routeJev([{ task: VISIT }]) });
+    const h = harness([DROPPED, [text('We do not mend brass, I am afraid.'), call('g1', 'unanswered_question', { question: 'Whether brass is mended' }), done('tool')], [done()]], { edit: withJourneys, jev: routeJev([{ task: VISIT }]) });
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'I want to bring a brass lamp in, do you mend brass?' });
-    // The first round, asked at the root before the route was known, and the round in the visit.
+    // The first round, asked at the root before the route was known, the round in the visit, and the model asked once more
+    // after its note (decided 2026-11-29; this test said two requests before it), in the visit.
     expect(toolNames(h, 0)).toContain('unanswered_question');
+    expect(toolNames(h, 1)).toEqual(['check_availability', 'book', 'unanswered_question', 'end_call']);
     expect(toolNames(h)).toEqual(['check_availability', 'book', 'unanswered_question', 'end_call']);
-    expect(h.model.requests).toHaveLength(2);
+    expect(h.model.requests).toHaveLength(3);
     expect(h.traces.at(-1)!.gapNotes).toEqual([{ question: '<23 chars>', lookUps: [], journey: 'visit' }]);
     expect(h.rows.find((r) => r.type === 'converse_gap_note')!.detail).toEqual({ question: '<23 chars>', lookUps: [], journey: 'visit' });
   });
@@ -4493,7 +4495,8 @@ describe('agent.yaml: transfer.whenClosed and lines.transfer', () => {
 /**
  * The runtime's own note of a question the business could not answer (unanswered_question, decided 2026-11-27): offered on every
  * turn unless agent.yaml turns it off, put to the gate and recorded, its question by its length by default, and, written
- * beside a reply with nothing else called, no second round of the model for it.
+ * beside a reply with nothing else called, the model asked once more, an empty answer ending the turn (decided 2026-11-29;
+ * until then, decided 2026-11-27, no second round).
  */
 describe('unanswered_question', () => {
   const OFF = 'checks:\n  claims: { mode: off }\n';
@@ -4525,12 +4528,21 @@ describe('unanswered_question', () => {
     expect(h.traces.at(-1)!.gapNotes).toBeUndefined();
   });
 
-  it('written beside a reply and nothing else: recorded, audited and traced, the reply said as written, and no second round', async () => {
-    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text('You are welcome.'), done()]], { edit: plain });
+  // Rewritten for the behaviour decided 2026-11-29 (a live call's lead-in, written beside a note, left the caller in silence):
+  // where it ended the turn with no second round, the model is now asked once more, and its empty answer ends the turn.
+  it('written beside a reply and nothing else: recorded, audited and traced, the reply said as written, and the model asked once more, its empty answer ending the turn with no recovery line', async () => {
+    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [done()], [text('You are welcome.'), done()]], { edit: plain });
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'Do you mend brass candlesticks? Mine is from my aunt.' });
-    expect(h.model.requests).toHaveLength(1);
+    expect(h.model.requests).toHaveLength(2);
+    // The reply, as written, its last piece final; nothing said after it, no failure counted.
     expect(h.said.slice(-2)).toEqual([['I am not sure we mend brass. ', false], ['I can have someone call you back about it.', true]]);
+    expect(h.said.filter(([, f]) => f)).toHaveLength(2);
+    expect(s.failures).toBe(0);
+    expect(h.traces.at(-1)!.model.error).toBeUndefined();
+    expect(h.traces.at(-1)!.model.requests!.map((q) => q.afterNotes)).toEqual([undefined, { said: 0 }]);
+    // The second request was sent the note's call and its result, the conversation ending on the result.
+    expect(JSON.stringify((h.model.requests.at(-1)!.messages as unknown[]).at(-1))).toBe(JSON.stringify({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] }));
     const masked = `<${QUESTION.length} chars>`;
     expect(h.rows.find((r) => r.type === 'gate' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ verdict: 'ALLOW', call: `unanswered_question(question=${masked})` });
     expect(h.rows.find((r) => r.type === 'tool_result' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ ok: true });
@@ -4546,8 +4558,67 @@ describe('unanswered_question', () => {
       { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] },
     ]);
     s = await h.run(s, { kind: 'text', text: 'OK, thanks.' });
-    expect(h.model.requests).toHaveLength(2);
+    expect(h.model.requests).toHaveLength(3);
     expect(JSON.parse(lastMessage(h))).toEqual({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }, { type: 'text', text: 'OK, thanks.' }] });
+  });
+
+  it('written beside a lead-in, the model asked once more says its answer after it: both said, in order, one final piece', async () => {
+    const ANSWER = 'We do not mend brass, I am afraid. Anything else?';
+    const h = harness([[text('Let me check on that for you.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text(ANSWER), done()]], { edit: plain });
+    let s = await h.run(fresh(), { kind: 'start' });
+    s = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
+    expect(h.model.requests).toHaveLength(2);
+    expect(h.said.slice(-3)).toEqual([['Let me check on that for you.', false], ['We do not mend brass, I am afraid. ', false], ['Anything else?', true]]);
+    const turn = h.traces.at(-1)!;
+    expect(turn.replies).toEqual(['Let me check on that for you.', ANSWER]);
+    expect(turn.gapNotes).toHaveLength(1);
+    expect(turn.model.requests!.at(-1)!.afterNotes).toEqual({ said: ANSWER.length });
+    expect(s.messages.slice(-3)).toEqual([
+      { role: 'assistant', content: [{ type: 'text', text: 'Let me check on that for you.' }, { type: 'tool_call', id: 'g1', name: 'unanswered_question', args: { question: QUESTION } }] },
+      { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] },
+      { role: 'assistant', content: [{ type: 'text', text: ANSWER }] },
+    ]);
+  });
+
+  it('written beside a lead-in, the model asked once more may call an action: the lead-in is said as the call comes, and the round goes on', async () => {
+    const h = harness([[text('Let me check.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [call('c1', 'check_availability', { day: FRIDAY }), done('tool')], [text('Friday morning is free.'), done()]], { edit: plain });
+    const s = await h.run(fresh(), { kind: 'start' });
+    await h.run(s, { kind: 'text', text: 'Do you mend brass, and can I come Friday?' });
+    expect(h.model.requests).toHaveLength(3);
+    expect(h.said.slice(-2)).toEqual([['Let me check.', false], ['Friday morning is free.', true]]);
+    expect(h.traces.at(-1)!.tools.map((t) => `${t.name}:${t.outcome}`)).toEqual(['unanswered_question:ran', 'check_availability:ran']);
+    expect(h.traces.at(-1)!.model.requests!.map((q) => q.afterNotes)).toEqual([undefined, { said: 0 }, undefined]);
+  });
+
+  it('the model asked once more failing before it says anything ends the turn on the reply as said: no recovery line, no failure counted', async () => {
+    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [timeout], [timeout]], { edit: plain });
+    const s = await h.run(fresh(), { kind: 'start' });
+    const after = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
+    expect(h.said.slice(-2)).toEqual([['I am not sure we mend brass. ', false], ['I can have someone call you back about it.', true]]);
+    expect(after.failures).toBe(0);
+    expect(after.ended).toBeUndefined();
+    const turn = h.traces.at(-1)!;
+    expect(turn.replies).toEqual([REPLY]);
+    // Its requests' errors are traced; the turn's is not, as it did not fail.
+    expect(turn.model.requests!.slice(1).every((q) => q.error !== undefined)).toBe(true);
+    expect(turn.model.error).toBeUndefined();
+  });
+
+  it('a second round of notes beside a reply in a row ends the turn, as does one in the last round: the model is asked once more once', async () => {
+    const notes = (id: string, words: string): ModelEvent[] => [text(words), call(id, 'unanswered_question', { question: QUESTION }), done('tool')];
+    const twice = harness([notes('g1', 'Let me check.'), notes('g2', 'We do not mend brass.'), [text('Never asked.'), done()]], { edit: plain });
+    let s = await twice.run(fresh(), { kind: 'start' });
+    s = await twice.run(s, { kind: 'text', text: 'Do you mend brass?' });
+    expect(twice.model.requests).toHaveLength(2);
+    expect(twice.said.slice(-2)).toEqual([['Let me check.', false], ['We do not mend brass.', true]]);
+    expect(twice.traces.at(-1)!.gapNotes).toHaveLength(2);
+    const lookups = Array.from({ length: MAX_ROUNDS - 1 }, (_, i) => [call(`c${i}`, 'check_availability', { day: FRIDAY }), done('tool')]);
+    const last = harness([...lookups, notes('g1', 'Friday is full, and we do not mend brass.'), [text('Never asked.'), done()]], { edit: plain });
+    s = await last.run(fresh(), { kind: 'start' });
+    s = await last.run(s, { kind: 'text', text: 'Friday, and do you mend brass?' });
+    expect(last.model.requests).toHaveLength(MAX_ROUNDS);
+    expect(last.said.at(-1)).toEqual(['Friday is full, and we do not mend brass.', true]);
+    expect(s.failures).toBe(0);
   });
 
   it('records the question whole where agent.yaml says gaps.audit.question: keep', async () => {

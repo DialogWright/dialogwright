@@ -24,6 +24,12 @@ export interface ModelRequestTime {
   /** The request was the check after speaking's correction, not the reply the caller waited for. */
   correction?: true;
   /**
+   * The request was the model asked once more after a round whose only calls were notes written beside its words (turn.ts
+   * converse, decided 2026-11-29), with the characters its round said to the caller (0: it said nothing, the turn ending on
+   * the reply before it). Kept so a run can count how often that answer said something.
+   */
+  afterNotes?: { said: number };
+  /**
    * The wait before this request, after the one before it was refused for the provider's rate limit (turn.ts
    * `round`): not in `ms`, but within the same round's time as it (the model's `timeoutMs` bounds the two).
    */

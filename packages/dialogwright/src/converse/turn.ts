@@ -404,6 +404,12 @@ class Speaker {
   private kept: string[] | null = null;
   /** Text came while held: the first text the caller could hear is at the release. */
   private heldText = false;
+  /**
+   * The last piece of a round whose only calls were notes (endRound's `owe`), not yet said: the model is asked once more,
+   * and whether it is the reply's final piece is known only from that answer. Said before anything else is said, or as
+   * soon as the answer brings text or a call (not final); said final where the answer is empty (pay).
+   */
+  private owed: string | null = null;
   constructor(private readonly t: Turn) {}
 
   /**
@@ -413,9 +419,20 @@ class Speaker {
    */
   private say(text: string, final: boolean, held = false): string | null {
     if (cut(this.t)) return null;
+    this.pay(false);
+    return this.sayNow(text, final, held);
+  }
+
+  /** A piece as it goes out: speakable on a call; one that was only a list's marker or line breaks as it came, as Out never takes an empty piece. */
+  private pieceOf(text: string): string {
     const spoken = speakableOn(this.t.st, text);
-    // A piece that was only a list's marker or line breaks: as it came, as Out never takes an empty piece.
-    const piece = spoken.trim() === '' ? text : spoken;
+    return spoken.trim() === '' ? text : spoken;
+  }
+
+  /** say's piece, with no owed piece said before it. */
+  private sayNow(text: string, final: boolean, held = false): string | null {
+    if (cut(this.t)) return null;
+    const piece = this.pieceOf(text);
     clearBridge(this.t);
     if (held) this.t.out.say(piece, final, true);
     else this.t.out.say(piece, final);
@@ -476,13 +493,28 @@ class Speaker {
    * text is returned. The buffer holds back a reply's last sentence, so a round with any text has some
    * left to say final.
    */
-  endRound(final: boolean): string {
+  endRound(final: boolean, owe = false): string {
     const rest = this.sentences.rest();
-    const saidRest = rest.trim() !== '' ? this.say(rest, final) : null;
+    let saidRest: string | null = null;
+    if (rest.trim() !== '' && owe && !cut(this.t)) {
+      // Owed, not yet said (pay): what the round wrote is the line's, its last piece said once the next answer begins.
+      // The reply's words are ready, so the bridge is not said for the wait.
+      this.owed = rest;
+      saidRest = this.pieceOf(rest);
+      clearBridge(this.t);
+    } else if (rest.trim() !== '') saidRest = this.say(rest, final);
     const all = (this.said + (saidRest ?? '')).trim();
     this.said = '';
     if (all !== '') this.t.replies.push(all);
     return all;
+  }
+
+  /** The piece owed (endRound's `owe`) is said now, `final` where nothing follows it; nothing where none is owed. */
+  pay(final: boolean): void {
+    const owed = this.owed;
+    if (owed === null) return;
+    this.owed = null;
+    this.sayNow(owed, final);
   }
 
   /** The round failed: what was not yet said is dropped (kept sentences too, the hold kept); what was said is returned. */
@@ -962,6 +994,8 @@ async function streamOnce(t: Turn, sp: Speaker, req: ModelRequest, firstWaitMs: 
       if (first) firstMs = Date.now() - started;
       first = false;
       const ev = next.value;
+      // The answer brings words or a call: a piece owed from the round before is not its last, and is said now.
+      if (ev.type === 'text' || ev.type === 'tool_call') sp.pay(false);
       if (ev.type === 'text') {
         if (calls.length === 0) {
           text += ev.delta;
@@ -1248,24 +1282,48 @@ function dropNote(st: ConverseState, note: string): void {
  * conversation and the model asked once more without it; that answer, empty or not, is taken as any is.
  * With `routing` (a routed caller turn), the first round is asked alongside it (routedRound); later rounds
  * are asked in the journey it decided. A turn stopped from outside (Turn.signal) stops here (interrupted).
+ *
+ * A round whose only calls are notes (unanswered_question) written beside its words is no reply's end: the notes run, and
+ * the model is asked once more, with the conversation ending on their results (decided 2026-11-29: a live call's lead-in,
+ * written beside a note, ended the turn and left the caller in silence). The round's last piece waits for that answer
+ * (Speaker's owed piece): an empty answer (no text, no call) ends the turn on it, said final, with nothing said or added
+ * to the conversation, and so does an answer that fails before it says anything (no recovery line, no failure: the
+ * reply was said); any other answer is a round as any is. Once only: a second such round in a row, or one in the last
+ * round, ends the turn as a round with no calls does. Its request is marked in the trace (`afterNotes`, what it said).
  */
 async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, routing?: Promise<Routed>): Promise<{ ok: true; declined?: true } | { ok: false; error: string }> {
   let first = true;
   let route = routing;
+  // The round before was notes beside its words, and this one is the model asked once more.
+  let afterNotes = false;
   for (let i = 0; i < MAX_ROUNDS; i++) {
     if (cut(t)) return interrupted(t, sp);
-    const emptyOk = first && (silent || carried !== undefined);
-    const r = route !== undefined ? await routedRound(t, sp, emptyOk, route) : await round(t, sp, emptyOk);
+    const once: boolean = afterNotes;
+    afterNotes = false;
+    const emptyOk: boolean = (first && (silent || carried !== undefined)) || once;
+    const errorBefore = t.model.error;
+    const r: Round | typeof UNCLEAR_END = route !== undefined ? await routedRound(t, sp, emptyOk, route) : await round(t, sp, emptyOk);
     route = undefined;
     first = false;
+    // The model asked once more after notes: its request marked in the trace, with what it said (set below).
+    const mark = once ? t.model.requests?.at(-1) : undefined;
+    if (mark !== undefined) mark.afterNotes = { said: 0 };
     // Stopped from outside while the model was asked: whatever the round came to (a client's abort reads as a timeout), it is no failure.
     if (cut(t)) return interrupted(t, sp);
     if (r === UNCLEAR_END) {
       await endUnclear(t, sp);
       return { ok: true };
     }
+    if (once && (r.ok ? r.text.trim() === '' && r.calls.length === 0 : !r.spoke)) {
+      // Asked once more after notes, nothing more to say (or failing before saying it): the reply as said is the turn's.
+      sp.abandon();
+      sp.pay(true);
+      if (errorBefore === undefined) delete t.model.error;
+      else t.model.error = errorBefore;
+      return { ok: true };
+    }
     if (r.ok && r.text.trim() === '' && r.calls.length === 0) {
-      // Only a first answer may be empty (streamOnce's emptyOk).
+      // Only a first answer may be empty (streamOnce's emptyOk), but the one after notes (above).
       sp.abandon();
       if (silent) return { ok: true, declined: true };
       // The message's carried note answered with nothing: out with it, and asked again (no round spent).
@@ -1276,6 +1334,7 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     }
     if (!r.ok) {
       const said = sp.abandon();
+      if (mark !== undefined) mark.afterNotes = { said: said.length };
       if (said !== '') {
         add(t.st, 'assistant', [{ type: 'text', text: said }]);
         t.own.push(said);
@@ -1283,12 +1342,14 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       if (!silent) failed(t, sp);
       return { ok: false, error: r.error };
     }
-    // A round whose only calls are notes of questions the business could not answer (unanswered_question), written beside its reply,
-    // ends the turn as a round with no calls does: the notes are recorded and their results kept in the conversation, and
-    // the model is not asked again for them (decided 2026-11-27). With no words beside them, or with any other call, the
-    // round goes on as every round with calls does.
-    const notesOnly = r.calls.length > 0 && r.calls.every((c) => c.name === UNANSWERED_QUESTION) && r.text.trim() !== '';
-    const final = r.calls.length === 0 || notesOnly;
+    // A round whose only calls are notes of questions the business could not answer (unanswered_question), written beside its
+    // words: the notes are recorded and their results kept in the conversation, and the model is asked once more (decided
+    // 2026-11-29; until then, decided 2026-11-27, such a round ended the turn), its last piece owed until that answer. A
+    // second such round in a row, or one in the last round, ends the turn as a round with no calls does. With no words
+    // beside them, or with any other call, the round goes on as every round with calls does.
+    const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => c.name === UNANSWERED_QUESTION) && r.text.trim() !== '';
+    const asksOnce: boolean = notesOnly && !once && i < MAX_ROUNDS - 1;
+    const final = r.calls.length === 0 || (notesOnly && !asksOnce);
     // The calls that act, a note set aside: a round that ends the call with a note beside it ends on its own words too.
     const acting = r.calls.filter((c) => c.name !== UNANSWERED_QUESTION);
     // A round that only ends the call (nothing waits on a read-back) ends on its own words, where it wrote any: they are the goodbye.
@@ -1321,8 +1382,10 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       if (wrote !== '' && t.wrapUp !== undefined) t.wrapUp.dropped = (t.wrapUp.dropped ?? 0) + wrote.length;
     } else {
       if (held) sp.release();
-      said = sp.endRound(final || goodbye);
+      said = sp.endRound(final || goodbye, asksOnce);
     }
+    if (mark !== undefined) mark.afterNotes = { said: said.length };
+    afterNotes = asksOnce;
     t.roundSpoke = said !== '';
     add(t.st, 'assistant', [...(said !== '' ? [{ type: 'text' as const, text: said }] : []), ...r.calls.map((c) => ({ type: 'tool_call' as const, id: c.id, name: c.name, args: c.args }))]);
     // The caller has heard a reply after the action they confirmed.
