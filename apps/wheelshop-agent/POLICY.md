@@ -112,7 +112,7 @@ Rules, in the order they run:
 
 ### `send_request`: a change
 
-Send the shop a customer's repair request with the drop-off window they picked, for anyone who is not a dealership account. Ask whether we may text them at their number before calling it. Call it as soon as you have every detail, the drop-off window among them once the customer has heard its day, date and drop-off time from you and accepted it: the request is then read back to the customer and sent on their yes, so it is not in until this is called and confirmed.
+Send the shop a customer's repair request with the drop-off window they picked, for anyone who is not a dealership account. Ask whether we may text them at their number before calling it. Call it as soon as you have every detail, the drop-off window among them once the customer has heard its day, date and drop-off time from you and chosen it: the request is then read back to the customer and sent on their yes, so it is not in until this is called and confirmed.
 
 Read back before it runs, in these words: "So that's a request for {name}: your {vehicle}, with {finish}, and work on {wheels} of its wheels for {damage}. That's for {slot}. We'll reach you on {callbackNumber}, and you said {textOk} to texts there.[ We'll also pass on: {notes}.] Did I get that right?" (a part in square brackets is said only when its value is given)
 
