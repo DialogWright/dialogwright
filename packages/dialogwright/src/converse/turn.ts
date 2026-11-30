@@ -875,7 +875,8 @@ async function runCalls(t: Turn, calls: Extract<ModelEvent, { type: 'tool_call' 
 /**
  * The runtime's lookup in the knowledge base (knowledge.ts): offered where the turn offers it (lookUpNow), else refused as
  * an action the turn did not offer is, counted toward no refusal; its question checked as a text param; put to the gate
- * as a lookup (audited with the question as agent.yaml's knowledge.audit records it); then the passage that answers it,
+ * as a lookup (audited with the question as agent.yaml's knowledge.audit records it); then the passage that answers it
+ * (the decision model reading the question beside what the caller said this turn, t.said),
  * or that none does, sent to the model as its result. The result is audited as an action's is, with the knowledge
  * record's row (kb_answer) for a passage returned or withheld, and the lookup traced (Turn.lookUps).
  */
@@ -903,7 +904,7 @@ async function runLookUp(t: Turn, c: Extract<ModelEvent, { type: 'tool_call' }>,
     return error(refused(t, LOOK_UP, why));
   }
   const question = call.params[QUESTION_PARAM] ?? '';
-  const r = await lookUp(knowledge, t.deps.jev, question, recordedArgs(spec, call.params)[QUESTION_PARAM] ?? '', t.todayIso, t.deps.jevTimeoutMs);
+  const r = await lookUp(knowledge, t.deps.jev, question, recordedArgs(spec, call.params)[QUESTION_PARAM] ?? '', t.todayIso, t.deps.jevTimeoutMs, t.said);
   const summary = scrubOf(spec, call)(r.content);
   await record(t, { type: 'tool_result', detail: { tool: LOOK_UP, ok: true, summary: summary.length > RESULT_RECORDED_MAX ? `${summary.slice(0, RESULT_RECORDED_MAX - 1)}…` : summary } });
   for (const row of r.audit) await record(t, row);

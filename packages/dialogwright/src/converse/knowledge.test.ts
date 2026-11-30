@@ -15,7 +15,8 @@ import { judgeInput, type AuditedAction } from '../eval/judge';
 import { defineConverseApp, type ConverseApp } from './app';
 import { LOOK_UP, UNANSWERED_QUESTION } from './business/schema';
 import { converseFacts } from '../server/dashboard/figures';
-import { hasApprovedAnswer, LOOK_UP_AT, LOOK_UP_QUESTION_ID, lookUp, NOT_FOUND, WORDING_AS_WRITTEN, WORDING_LOW, type ConverseKnowledge } from './knowledge';
+import { TOPIC_UNANSWERED_INSTRUCTIONS } from '../kb/topicQuestion';
+import { hasApprovedAnswer, LOOK_UP_AT, LOOK_UP_INSTRUCTIONS, LOOK_UP_QUESTION_ID, lookUp, NOT_FOUND, WORDING_AS_WRITTEN, WORDING_LOW, type ConverseKnowledge } from './knowledge';
 import { fakeModel } from './model/fake';
 import type { ModelEvent } from './model/types';
 import { systemPrompt } from './prompt';
@@ -189,6 +190,43 @@ describe('the lookup', () => {
     expect(JSON.parse(r.content)).toEqual({ answer: null, found: NOT_FOUND });
   });
 
+  // Decided 2026-11-29: a live chat's "Is there a guarantee?" was looked up as "Is there a guarantee on wheel repairs?",
+  // and the decision model read none of the topics in it. It now reads the model's question beside the caller's own words.
+  it('the decision model is given the caller\'s words of the turn beside the model\'s question, with the lookup\'s own instructions', async () => {
+    const jev = jevReading('returns', 0.9);
+    const question = 'Can I return a mended item for a refund?';
+    const r = await lookUp(k(['returns-1']), jev, question, '•', TODAY, 1000, 'And if it breaks again?');
+    const asked = jev.asked.filter((q) => LOOK_UP_QUESTION_ID in q.questions);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.state).toEqual({ question, callerSaid: 'And if it breaks again?' });
+    expect(asked[0]!.questions[LOOK_UP_QUESTION_ID]).toMatchObject({ type: 'choice', instructions: LOOK_UP_INSTRUCTIONS });
+    expect(LOOK_UP_INSTRUCTIONS).not.toBe(TOPIC_UNANSWERED_INSTRUCTIONS);
+    expect(r.record.outcome).toBe('answered');
+    // The trace's record keeps what it kept: the caller's words are in the turn's record, not the lookup's.
+    expect(JSON.stringify(r.record)).not.toContain('breaks again');
+  });
+
+  // Decided 2026-11-29: nominating from the caller's words too (the union, each topic at its better score) changed no
+  // reading on 48 labelled pairs over three versions of the wheel shop's titles, where the question alone already had
+  // the right topic among its candidates every time; so the retriever reads the model's question alone.
+  it('the retriever nominates from the model\'s question alone, never from the caller\'s words', async () => {
+    const jev = jevReading('care', 0.9);
+    const r = await lookUp(k(['care-1']), jev, 'Do you take cards?', '•', TODAY, 1000, 'How do I clean it after cleaning?');
+    expect(r.record).toMatchObject({ outcome: 'none', candidates: [] });
+    expect(jev.asked).toEqual([]);
+  });
+
+  it('with no caller words (a silence re-prompt, or nothing said), the decision model is asked as before, the question alone', async () => {
+    const question = 'Can I return a mended item for a refund?';
+    for (const said of [undefined, null, '', '   ']) {
+      const jev = jevReading('returns', 0.9);
+      await lookUp(k(['returns-1']), jev, question, '•', TODAY, 1000, said);
+      const asked = jev.asked.find((q) => LOOK_UP_QUESTION_ID in q.questions)!;
+      expect(asked.state).toEqual({ asr: { text: question } });
+      expect(asked.questions[LOOK_UP_QUESTION_ID]).toMatchObject({ instructions: TOPIC_UNANSWERED_INSTRUCTIONS });
+    }
+  });
+
   it('never returns a passage that is not approved, stale or edited: it is withheld', async () => {
     const knowledge = k(['care-1']);
     const unapproved = await lookUp(knowledge, jevReading('returns', 0.9), 'Can I return it?', '•', TODAY, 1000);
@@ -229,6 +267,18 @@ describe('the lookup on a call', () => {
     expect(turn.gapNotes).toHaveLength(1);
     expect(turn.replies).toEqual(['Let me check on that for you.', ANSWER]);
     expect(turn.model.requests).toHaveLength(3);
+  });
+
+  it('on a call, the decision model reads the lookup with what the caller said this turn', async () => {
+    const app = appOf(folder(), ['returns-1']);
+    const question = 'Can I return a mended item for a refund if the mend fails?';
+    const model = fakeModel([[call('k1', LOOK_UP, { question }), done('tool')], [text('Within 30 days, we look at it again.'), done()]]);
+    const jev = jevReading('returns', 0.9);
+    const c = converseTestCall(app, { model, jev, now: () => NOW });
+    await c.start();
+    await c.say('And what if it breaks again?');
+    expect(jev.asked.find((q) => LOOK_UP_QUESTION_ID in q.questions)!.state).toEqual({ question, callerSaid: 'And what if it breaks again?' });
+    expect(c.traces.at(-1)!.lookUps).toEqual([expect.objectContaining({ outcome: 'answered', topic: 'returns' })]);
   });
 
   it('goes through the gate and into the audit and the trace, its question recorded by its length by default', async () => {
