@@ -6,11 +6,12 @@ document: Example Wheel Works shop notes (the demo's own text)
 summarize: false
 sections:
   aftercare: # assumption: the owner corrects these
-    heading: Caring for a refinished wheel
+    heading: Caring for and washing wheels after a repair or refinish
     text: >-
-      For the first week after a refinish, wash the wheels by hand with plain soapy water and a soft brush. After
-      that, stay away from acid or strong wheel cleaners and from car washes with brushes; a pH-neutral wheel
-      cleaner keeps the finish looking new.
+      For the first week after a repair or refinish, while the finish cures, wash the wheels by hand with plain
+      soapy water and a soft brush, and keep the car out of car washes with brushes. After that week, any car wash
+      is fine. Stay away from acid or strong wheel cleaners; a pH-neutral wheel cleaner keeps the finish looking
+      new.
   diamond-cut: # assumption: the owner corrects these
     heading: What diamond cutting is
     text: >-
@@ -18,10 +19,10 @@ sections:
       diamond-tipped tool takes a very thin layer off the face, leaving the fine lines of a new finish, and then
       a clear coat goes on to protect the bare metal.
   guarantee: # assumption: the owner corrects these
-    heading: How long a refinish lasts
+    heading: "Our guarantee on repairs and refinishing: how long it lasts and what it covers"
     text: >-
-      Our refinishing work comes with a 12 month guarantee against the finish peeling, flaking or lifting. It
-      doesn't cover new damage, such as fresh curb rash, or damage from harsh cleaners.
+      All our repair and refinishing work comes with a 12 month guarantee against the finish peeling, flaking or
+      lifting. It doesn't cover new damage, such as fresh curb rash, or damage from harsh cleaners.
   sensors-balancing: # assumption: the owner corrects these
     heading: Tyre pressure sensors and balancing
     text: >-

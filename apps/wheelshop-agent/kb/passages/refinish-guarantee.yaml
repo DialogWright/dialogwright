@@ -9,10 +9,10 @@ effective:
 source:
   document: shop-notes
   section: guarantee
-answer: "Our refinishing work comes with a 12 month guarantee against the finish peeling, flaking or lifting. It doesn't cover new damage, such as fresh curb rash, or damage from harsh cleaners."
+answer: "All our repair and refinishing work comes with a 12 month guarantee against the finish peeling, flaking or lifting. It doesn't cover new damage, such as fresh curb rash, or damage from harsh cleaners."
 approval:
   owner: DialogWright Team
   approvedBy: Jason Stiles
   on: 2026-11-30
-  sourceHash: 21ab5e6fc7a1469953d9c0daf2899ec066c783ac98c8d2348bf7b78edfb0525b
-  hash: 44bc26b4e496dae3c5183f1cdf504c75d0c6af5b0471901675f13ae54744b310
+  sourceHash: ad3555f696d454baf589bc7d7bde4e151add664dce8cf06d6898cd6734a4fd85
+  hash: 87d3827c141df8a197d28a8ea0c19eb7072a8d139e298f1b5ee636d8c7f4301b

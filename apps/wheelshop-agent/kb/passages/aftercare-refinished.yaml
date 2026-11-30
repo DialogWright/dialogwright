@@ -9,10 +9,10 @@ effective:
 source:
   document: shop-notes
   section: aftercare
-answer: "For the first week after a refinish, wash the wheels by hand with plain soapy water and a soft brush. After that, stay away from acid or strong wheel cleaners and from car washes with brushes; a pH-neutral wheel cleaner keeps the finish looking new."
+answer: "For the first week after a repair or refinish, while the finish cures, wash the wheels by hand with plain soapy water and a soft brush, and keep the car out of car washes with brushes. After that week, any car wash is fine. Stay away from acid or strong wheel cleaners; a pH-neutral wheel cleaner keeps the finish looking new."
 approval:
   owner: DialogWright Team
   approvedBy: Jason Stiles
   on: 2026-11-30
-  sourceHash: dce346d2a75038afdd27ea04f8fc77ff100accba07990cd77f057250abc98356
-  hash: 83d61fcf5b7ecc6066dd5e97c754714db796e2251ba4406b7dec54c87ee5824b
+  sourceHash: 3f1a4b1c273b3c9bd97ace2a03b7c33393bb449a7df310cfe6a54f5500e75e73
+  hash: 641253dbaec752efb97b5f68d18c167a282c3d930b5cfeae82140d93028c8d4d

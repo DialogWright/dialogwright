@@ -2,7 +2,7 @@
 # The topics the shop's callers ask about, accepted by a person from kb/pending/topics.yaml (pnpm kb:review). None yet:
 # the demo's proposed topics wait there.
 aftercare:
-  title: Caring for and washing a refinished wheel
+  title: Caring for and washing wheels after a repair or refinish
   keywords:
     - aftercare
     - wash
@@ -16,6 +16,7 @@ aftercare:
     - What should I clean the wheels with?
     - Can I get it washed after it's fixed?
     - Can I wash the car after the repair?
+    - Can I use any car wash after the first week?
   risk: low
 diamond_cut:
   title: What diamond cutting is
@@ -29,7 +30,7 @@ diamond_cut:
     - How do you diamond cut a wheel?
   risk: low
 refinish_guarantee:
-  title: "The refinish guarantee: how long it lasts and what it covers"
+  title: "Our guarantee on repairs and refinishing: how long it lasts and what it covers"
   keywords:
     - guarantee
     - warranty
@@ -43,6 +44,9 @@ refinish_guarantee:
     - Is there a guarantee on the work?
     - What if the finish starts peeling?
     - What does the guarantee cover?
+    - Is there a guarantee on repairs?
+    - Is there a warranty?
+    - How long does the repair last?
 sensors_balancing:
   title: Tyre pressure sensors and balancing
   keywords:
