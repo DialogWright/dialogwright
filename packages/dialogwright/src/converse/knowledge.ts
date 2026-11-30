@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { DEFAULT_THRESHOLDS } from '../core/thresholds';
 import { formatPath, positionOf, problemsOfIssues, WHOLE_FILE, type Problem } from '../define/problems';
 import type { JsonSchema } from '../define/schema/json';
-import { isChoice, type AnswerMap, type JevClient, type QuestionMap } from '../jev/types';
+import { isChoice, type AnswerMap, type JevClient, type JsonValue, type QuestionMap } from '../jev/types';
 import { renderCriterion } from '../kb/criterion';
 import { readKbFolder, type KbEntry, type KbFolderIo } from '../kb/folder';
 import { defaultRetriever } from '../kb/hybrid';
@@ -25,9 +25,10 @@ import type { JourneyState } from './state';
  * read by the knowledge base's own reading (kb/folder.ts), and the runtime's own lookup, `look_up`, through which the
  * agent model finds the business's approved answer to a caller's question and words it in its own streamed reply.
  *
- * The lookup finds candidates with the app's retriever (kb.yaml's retrieval: its cap and floor, keywords or hybrid), asks
- * the decision model which of them the caller asks about (the scripted topic slot's question, kb/topicQuestion.ts, held to
- * its bar, SLOT_CHOICE_FILL), and resolves that topic's passage as a scripted app's is (kb/resolve.ts): only a passage a
+ * The lookup finds candidates with the app's retriever (kb.yaml's retrieval: its cap and floor, keywords or hybrid) for
+ * the question as the model wrote it, asks the decision model which of them the caller asks about (the scripted topic
+ * slot's labels, kb/topicQuestion.ts; with the caller's own words of the turn beside the question, the lookup's own
+ * instructions, LOOK_UP_INSTRUCTIONS, decided 2026-11-29; held to its bar, SLOT_CHOICE_FILL), and resolves that topic's passage as a scripted app's is (kb/resolve.ts): only a passage a
  * person approved and nothing has changed under since is ever returned. With it go its topic's title and its wording
  * rule, as context: a `risk: low` topic's passage may be worded for the caller's question; any other is the business's
  * approved answer, to be given as written. That rule is the agent model's instruction alone: nothing checks or judges
@@ -261,13 +262,25 @@ export interface LookUpResult {
   audit: AuditDraft[];
 }
 
-/** The decision model's question: which of the nominated topics the caller's question asks about (the topic slot's). */
-export function lookUpQuestions(candidates: readonly Nomination[]): QuestionMap {
+/**
+ * The lookup's own instructions, where the turn has the caller's words (decided 2026-11-29): the decision model reads
+ * the agent model's question beside what the caller said, as the agent model may narrow a question or add to it in
+ * its rewording ("Is there a guarantee?" looked up as "Is there a guarantee on wheel repairs?"). The scripted topic
+ * slot's question (TOPIC_UNANSWERED_INSTRUCTIONS) is unchanged; a turn with no caller words is asked it, of the
+ * question alone, as before.
+ */
+export const LOOK_UP_INSTRUCTIONS = 'Read question and callerSaid. The line, an automated assistant answering a caller for the business, is looking up the business\'s approved answer for them: question is the line\'s own reading of what the caller wants answered, and callerSaid is what the caller said just now, which may lean on what was said before it. Which of these topics answers the question the caller is asking? Choose unanswered when they ask about something none of them answers, and none when neither says anything about what they want to know (saying only that they have a question is none).';
+
+/**
+ * The decision model's question: which of the nominated topics the caller's question asks about (the topic slot's),
+ * or, with the caller's words beside the question (`withSaid`), the lookup's own instructions over the same labels.
+ */
+export function lookUpQuestions(candidates: readonly Nomination[], withSaid = false): QuestionMap {
   const criteria: Record<string, string> = {};
   for (const n of candidates) criteria[n.topic] = renderCriterion(DEFAULT_TOPIC_CRITERION, { title: n.title, topic: n.topic });
   criteria.unanswered = TOPIC_UNANSWERED;
   criteria.none = TOPIC_UNANSWERED_NONE;
-  return { [LOOK_UP_QUESTION_ID]: { type: 'choice', instructions: TOPIC_UNANSWERED_INSTRUCTIONS, criteria } };
+  return { [LOOK_UP_QUESTION_ID]: { type: 'choice', instructions: withSaid ? LOOK_UP_INSTRUCTIONS : TOPIC_UNANSWERED_INSTRUCTIONS, criteria } };
 }
 
 /** The topic the decision model read the question as asking about, at LOOK_UP_AT or above and among the candidates, or null; with the reading. */
@@ -310,9 +323,11 @@ async function settled<T>(p: Promise<T> | T, ms: number): Promise<{ value: T } |
 /**
  * The lookup of one question: the retriever's candidates (at most kb.yaml's cap), the decision model asked which of them
  * the question asks about (within `timeoutMs`), and that topic's passage where it is approved and fresh. `question` is
- * as the model wrote it; `recorded` how the trace records it.
+ * as the model wrote it; `recorded` how the trace records it; `said`, the caller's words of the turn, read by the
+ * decision model beside the question (none, or only spaces: the question alone, as on a silence re-prompt). The record
+ * never keeps `said`: the turn's record has it.
  */
-export async function lookUp(k: ConverseKnowledge, jev: JevClient, question: string, recorded: string, todayIso: string, timeoutMs: number): Promise<LookUpResult> {
+export async function lookUp(k: ConverseKnowledge, jev: JevClient, question: string, recorded: string, todayIso: string, timeoutMs: number, said?: string | null): Promise<LookUpResult> {
   const t0 = Date.now();
   const kb = k.kb;
   const base = { question: recorded, retriever: k.retriever.id };
@@ -329,7 +344,9 @@ export async function lookUp(k: ConverseKnowledge, jev: JevClient, question: str
   }
   const listed = candidates.map((n) => ({ topic: n.topic, score: Math.round(n.score * 1e4) / 1e4 }));
   if (candidates.length === 0) return done({ candidates: listed, outcome: 'none' }, JSON.stringify({ answer: null, found: NOT_FOUND }));
-  const asked = await askWithinWhy(jev, { asr: { text: question } }, lookUpQuestions(candidates), timeoutMs);
+  const callerSaid = said?.trim() ? said : undefined;
+  const state: JsonValue = callerSaid !== undefined ? { question, callerSaid } : { asr: { text: question } };
+  const asked = await askWithinWhy(jev, state, lookUpQuestions(candidates, callerSaid !== undefined), timeoutMs);
   if (asked.answers === null) return done({ candidates: listed, reading: { choice: null, p: null, unread: asked.why }, outcome: 'unread' }, JSON.stringify({ answer: null, found: NOT_READ }));
   const read = readLookUp(asked.answers, candidates);
   const reading = { choice: read.choice, p: read.p };
