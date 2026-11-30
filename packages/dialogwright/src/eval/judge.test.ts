@@ -269,6 +269,16 @@ describe('the run artifacts', () => {
     expect(modelUseOfCall(traces, 'c9')).toEqual({ turns: [], tokens: null, checks: { read: 0, corrected: 0, declined: 0, carried: 0, unread: 0, wrong: 0, failed: 0 }, readings: [] });
   });
 
+  it('keeps a turn\'s reading after a notes-only round with its requests, so a run can choose the bar again', () => {
+    const traces = mkdtempSync(join(tmpdir(), 'traces-notes-'));
+    const reading = { p: 0.91, askedAgain: true, ms: 95 };
+    writeFileSync(join(traces, 'c1.jsonl'), [
+      JSON.stringify({ v: 3, kind: 'converse', sessionId: 'c1', said: 'Do you take cards?', model: { usage: { inputTokens: 1, outputTokens: 1 }, requests: [{ firstMs: 300, ms: 400 }, { firstMs: 200, ms: 250, afterNotes: { said: 0 } }] }, notesReading: reading }),
+      JSON.stringify({ v: 3, kind: 'converse', sessionId: 'c1', said: 'ok', model: { usage: { inputTokens: 1, outputTokens: 1 }, requests: [{ firstMs: 100, ms: 200 }] } }),
+    ].join('\n'));
+    expect(modelUseOfCall(traces, 'c1').turns).toEqual([{ requests: [{ firstMs: 300, ms: 400 }, { firstMs: 200, ms: 250, afterNotes: { said: 0 } }], notesReading: reading }, { requests: [{ firstMs: 100, ms: 200 }] }]);
+  });
+
   it('counts a correction that failed or that the model declined as not corrected, and keeps a correction\'s requests out of the turn\'s timing', () => {
     const traces = mkdtempSync(join(tmpdir(), 'traces-correction-'));
     mkdirSync(join(traces, 'example'));

@@ -1,7 +1,7 @@
 import { converseAppPolicy, type ConverseApp } from '../converse/app';
 import type { ActionSpec, AgentBusiness } from '../converse/business/schema';
 import { END_CALL, LOOK_UP, UNANSWERED_QUESTION, TEXT_MAX, TRANSFER_CALL, TRANSFER_LINE } from '../converse/business/schema';
-import { GAP_QUESTION_PARAM, unansweredQuestionOffered, unansweredQuestionSpec } from '../converse/gaps';
+import { ASK_AGAIN_AT, askAgainAt, GAP_QUESTION_PARAM, unansweredQuestionOffered, unansweredQuestionSpec } from '../converse/gaps';
 import { LOOK_UP_AT, lookUpSpec, QUESTION_PARAM } from '../converse/knowledge';
 import { hasJourneys } from '../converse/journeys';
 import { confirmedFields, CALLER, gatedActions, NO_LOOKUPS } from '../converse/policy';
@@ -288,13 +288,20 @@ function knowledgeCardLines(app: ConverseApp): string[] {
   ];
 }
 
+/** What the card says of a reply written beside a note: when the agent model is asked once more (gaps.askAgainAt). */
+function askAgainSentence(b: AgentBusiness): string {
+  const at = askAgainAt(b);
+  if (at === null) return 'Written beside a reply with nothing else called, the agent model is not asked again for it (`gaps.askAgainAt`: off).';
+  return `Written beside a reply with nothing else called, the agent model is asked once more only where the decision model reads that reply as only saying the line will check, at ${at}${at === ASK_AGAIN_AT && b.gaps?.askAgainAt === undefined ? ' (the default)' : ''} or above (\`gaps.askAgainAt\`); an answer with nothing in it then ends the turn on that reply.`;
+}
+
 /**
  * What the card says of the runtime's unanswered_question (decided 2026-11-27): offered on every turn but an unclear one, what it records and how its
  * question is recorded, that nothing is said or passed on by it, and that it takes no round of its own; or that it is off.
  */
 function unansweredQuestionCardLine(b: AgentBusiness): string {
   if (!unansweredQuestionOffered(b)) return `- ${code(UNANSWERED_QUESTION)}, the runtime's note of a question the business could not answer, is off (\`gaps.note\`: off): it is not offered, and one called anyway is refused as not offered and audited.`;
-  return `- ${code(UNANSWERED_QUESTION)} is the runtime's own action, offered to the agent model on every turn, on a call and in a chat, in every journey and at the root (\`gaps.note\`: on)${hasJourneys(b) ? ', but never on an unclear turn, whose words are no question the business could not answer' : ''}: it records a question the caller asked that neither the business information nor a lookup on the call answered in full, for the business to review (\`pnpm kb:gaps\` and the console), and changes nothing. It is a lookup, open to every caller, with no rules and never confirmed. Its one param, ${code(GAP_QUESTION_PARAM)}, the question in general terms, is recorded ${recordedWords(unansweredQuestionSpec(b), GAP_QUESTION_PARAM)} (\`gaps.audit\`), with what each of the turn's lookups found (its outcome and topic) and the journey the call is in (audited as \`converse_gap_note\`, and in the trace). Nothing is said by it and nothing of it is passed on during the call: it is no callback. Written beside a reply with nothing else called, the agent model is asked once more, and an answer with nothing in it ends the turn on that reply; the agent model is told only that it was recorded.`;
+  return `- ${code(UNANSWERED_QUESTION)} is the runtime's own action, offered to the agent model on every turn, on a call and in a chat, in every journey and at the root (\`gaps.note\`: on)${hasJourneys(b) ? ', but never on an unclear turn, whose words are no question the business could not answer' : ''}: it records a question the caller asked that neither the business information nor a lookup on the call answered in full, for the business to review (\`pnpm kb:gaps\` and the console), and changes nothing. It is a lookup, open to every caller, with no rules and never confirmed. Its one param, ${code(GAP_QUESTION_PARAM)}, the question in general terms, is recorded ${recordedWords(unansweredQuestionSpec(b), GAP_QUESTION_PARAM)} (\`gaps.audit\`), with what each of the turn's lookups found (its outcome and topic) and the journey the call is in (audited as \`converse_gap_note\`, and in the trace). Nothing is said by it and nothing of it is passed on during the call: it is no callback. ${askAgainSentence(b)} The agent model is told only that it was recorded.`;
 }
 
 /** A line's own words in the web chat, where it has them (agent.yaml's `chat` on a line), after its words on a call. */

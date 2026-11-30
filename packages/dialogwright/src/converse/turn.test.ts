@@ -119,7 +119,7 @@ const rateLimited = (retryAfterMs?: number): ModelEvent => ({ type: 'error', kin
  * A decision model that reads every answer as `reading` (its `change`, whether the caller says what should be different,
  * and its `wrappingUp`, whether the caller is wrapping up the call, only where given), keeping what it was asked.
  */
-function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp?: number }): JevClient & { asked: JevRequest[] } {
+function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number }): JevClient & { asked: JevRequest[] } {
   const asked: JevRequest[] = [];
   return {
     asked,
@@ -131,6 +131,7 @@ function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp
           confirmsNo: { type: 'noul', noul: reading.no },
           ...(reading.change !== undefined ? { saysChange: { type: 'noul' as const, noul: reading.change } } : {}),
           ...(reading.wrappingUp !== undefined ? { wrappingUp: { type: 'noul' as const, noul: reading.wrappingUp } } : {}),
+          ...(reading.onlyChecking !== undefined ? { onlyChecking: { type: 'noul' as const, noul: reading.onlyChecking } } : {}),
         },
         model: 'fake',
         usage: { inputTokens: 0, outputTokens: 0, estimated: true },
@@ -158,7 +159,7 @@ interface Harness {
   run(s: ConverseState, input: Input): Promise<ConverseState>;
 }
 
-function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead'] } = {}): Harness {
+function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead'] } = {}): Harness {
   const b = business(o.edit);
   const model = (o.model ?? fakeModel(turns)) as Harness['model'];
   const calendar = fakeCalendar({ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], windows: [{ name: 'morning', label: 'by noon', capacity: 1 }, { name: 'afternoon', label: 'by five', capacity: 1 }], now: () => o.now ?? NOW, timeZone: businessZone(b) });
@@ -3147,15 +3148,14 @@ describe('journeys', () => {
   });
 
   it('unanswered_question is offered at the root and in a journey, its note recording the journey the call is in', async () => {
-    const h = harness([DROPPED, [text('We do not mend brass, I am afraid.'), call('g1', 'unanswered_question', { question: 'Whether brass is mended' }), done('tool')], [done()]], { edit: withJourneys, jev: routeJev([{ task: VISIT }]) });
+    const h = harness([DROPPED, [text('We do not mend brass, I am afraid.'), call('g1', 'unanswered_question', { question: 'Whether brass is mended' }), done('tool')]], { edit: withJourneys, jev: routeJev([{ task: VISIT }]) });
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'I want to bring a brass lamp in, do you mend brass?' });
-    // The first round, asked at the root before the route was known, the round in the visit, and the model asked once more
-    // after its note (decided 2026-11-29; this test said two requests before it), in the visit.
+    // The first round, asked at the root before the route was known, and the round in the visit. This decision model gives
+    // no reading of the reply after the note, so the model is not asked once more (decided 2026-11-29).
     expect(toolNames(h, 0)).toContain('unanswered_question');
-    expect(toolNames(h, 1)).toEqual(['check_availability', 'book', 'unanswered_question', 'end_call']);
     expect(toolNames(h)).toEqual(['check_availability', 'book', 'unanswered_question', 'end_call']);
-    expect(h.model.requests).toHaveLength(3);
+    expect(h.model.requests).toHaveLength(2);
     expect(h.traces.at(-1)!.gapNotes).toEqual([{ question: '<23 chars>', lookUps: [], journey: 'visit' }]);
     expect(h.rows.find((r) => r.type === 'converse_gap_note')!.detail).toEqual({ question: '<23 chars>', lookUps: [], journey: 'visit' });
   });
@@ -4495,14 +4495,19 @@ describe('agent.yaml: transfer.whenClosed and lines.transfer', () => {
 /**
  * The runtime's own note of a question the business could not answer (unanswered_question, decided 2026-11-27): offered on every
  * turn unless agent.yaml turns it off, put to the gate and recorded, its question by its length by default, and, written
- * beside a reply with nothing else called, the model asked once more, an empty answer ending the turn (decided 2026-11-29;
- * until then, decided 2026-11-27, no second round).
+ * beside a reply with nothing else called, the model asked once more where the decision model reads the line's words as
+ * only saying it will check (agent.yaml gaps.askAgainAt, 0.85 by default), an empty answer ending the turn; read below it,
+ * or not read, no second round, as decided 2026-11-27 (decided 2026-11-29).
  */
 describe('unanswered_question', () => {
   const OFF = 'checks:\n  claims: { mode: off }\n';
   const plain = (t: string): string => `${t}${OFF}`;
   const QUESTION = 'Whether brass items are mended';
   const REPLY = 'I am not sure we mend brass. I can have someone call you back about it.';
+  /** The decision model reading the line's words as only checking at `p` (a read-back's yes and no as the harness's default). */
+  const reads = (p: number): { yes: number; no: number; onlyChecking: number } => ({ yes: 0.95, no: 0.05, onlyChecking: p });
+  const LEAD_IN = 'Let me check on that for you.';
+  const onlyCheckingAsks = (h: Harness): JevRequest[] => h.jev.asked.filter((r) => 'onlyChecking' in r.questions);
   const names = (h: Harness, i = -1): string[] => (h.model.requests.at(i) as unknown as { tools: { name: string }[] }).tools.map((x) => x.name);
   const chat = (): ConverseState => newConverseState({ appId: 'menders', callId: 'chat-1', channel: 'chat' });
 
@@ -4528,21 +4533,18 @@ describe('unanswered_question', () => {
     expect(h.traces.at(-1)!.gapNotes).toBeUndefined();
   });
 
-  // Rewritten for the behaviour decided 2026-11-29 (a live call's lead-in, written beside a note, left the caller in silence):
-  // where it ended the turn with no second round, the model is now asked once more, and its empty answer ends the turn.
-  it('written beside a reply and nothing else: recorded, audited and traced, the reply said as written, and the model asked once more, its empty answer ending the turn with no recovery line', async () => {
-    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [done()], [text('You are welcome.'), done()]], { edit: plain });
+  // Rewritten for the behaviour decided 2026-11-29: a reply the decision model reads as an answer (below gaps.askAgainAt)
+  // ends the turn with no second round, as decided 2026-11-27; a lead-in read as only checking is asked once more (below).
+  it('written beside a reply read as an answer: recorded, audited and traced, the reply said as written, and no second round', async () => {
+    const SAID = 'Do you mend brass candlesticks? Mine is from my aunt.';
+    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text('You are welcome.'), done()]], { edit: plain, reading: reads(0.1) });
     let s = await h.run(fresh(), { kind: 'start' });
-    s = await h.run(s, { kind: 'text', text: 'Do you mend brass candlesticks? Mine is from my aunt.' });
-    expect(h.model.requests).toHaveLength(2);
-    // The reply, as written, its last piece final; nothing said after it, no failure counted.
+    s = await h.run(s, { kind: 'text', text: SAID });
+    expect(h.model.requests).toHaveLength(1);
     expect(h.said.slice(-2)).toEqual([['I am not sure we mend brass. ', false], ['I can have someone call you back about it.', true]]);
-    expect(h.said.filter(([, f]) => f)).toHaveLength(2);
-    expect(s.failures).toBe(0);
-    expect(h.traces.at(-1)!.model.error).toBeUndefined();
-    expect(h.traces.at(-1)!.model.requests!.map((q) => q.afterNotes)).toEqual([undefined, { said: 0 }]);
-    // The second request was sent the note's call and its result, the conversation ending on the result.
-    expect(JSON.stringify((h.model.requests.at(-1)!.messages as unknown[]).at(-1))).toBe(JSON.stringify({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] }));
+    // The decision model was asked of the caller's words and the line's words this turn, and its reading kept in the trace.
+    expect(onlyCheckingAsks(h).map((r) => r.state)).toEqual([{ callerSaid: SAID, lineReply: REPLY }]);
+    expect(h.traces.at(-1)!.notesReading).toEqual({ p: 0.1, askedAgain: false, ms: expect.any(Number) });
     const masked = `<${QUESTION.length} chars>`;
     expect(h.rows.find((r) => r.type === 'gate' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ verdict: 'ALLOW', call: `unanswered_question(question=${masked})` });
     expect(h.rows.find((r) => r.type === 'tool_result' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ ok: true });
@@ -4558,13 +4560,66 @@ describe('unanswered_question', () => {
       { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] },
     ]);
     s = await h.run(s, { kind: 'text', text: 'OK, thanks.' });
-    expect(h.model.requests).toHaveLength(3);
+    expect(h.model.requests).toHaveLength(2);
     expect(JSON.parse(lastMessage(h))).toEqual({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }, { type: 'text', text: 'OK, thanks.' }] });
+  });
+
+  it('written beside a lead-in read as only checking (at or above gaps.askAgainAt): the model asked once more, its empty answer ending the turn with no recovery line', async () => {
+    const h = harness([[text(LEAD_IN), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [done()]], { edit: plain, reading: reads(0.95) });
+    const s = await h.run(fresh(), { kind: 'start' });
+    const after = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
+    expect(h.model.requests).toHaveLength(2);
+    // The lead-in, its one piece final once the empty answer is in; no failure counted.
+    expect(h.said.at(-1)).toEqual([LEAD_IN, true]);
+    expect(h.said.filter(([, f]) => f)).toHaveLength(2);
+    expect(after.failures).toBe(0);
+    const turn = h.traces.at(-1)!;
+    expect(turn.model.error).toBeUndefined();
+    expect(turn.model.requests!.map((q) => q.afterNotes)).toEqual([undefined, { said: 0 }]);
+    expect(turn.notesReading).toEqual({ p: 0.95, askedAgain: true, ms: expect.any(Number) });
+    // The second request was sent the note's call and its result, the conversation ending on the result.
+    expect(JSON.stringify((h.model.requests.at(-1)!.messages as unknown[]).at(-1))).toBe(JSON.stringify({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] }));
+  });
+
+  it('a reading that fails ends the turn as a reply read as an answer does: no second round, the reading kept as none', async () => {
+    const failing = fakeJev({ yes: 0.95, no: 0.05 });
+    failing.ask = async (req) => {
+      failing.asked.push(req);
+      if ('onlyChecking' in req.questions) throw new Error('decision model down');
+      return { answers: {}, model: 'fake', usage: { inputTokens: 0, outputTokens: 0, estimated: true }, latencyMs: 1, source: 'jev' };
+    };
+    const h = harness([[text(LEAD_IN), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text('Never asked.'), done()]], { edit: plain, jev: failing });
+    const s = await h.run(fresh(), { kind: 'start' });
+    const after = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
+    expect(h.model.requests).toHaveLength(1);
+    expect(h.said.at(-1)).toEqual([LEAD_IN, true]);
+    expect(after.failures).toBe(0);
+    expect(h.traces.at(-1)!.notesReading).toEqual({ p: null, askedAgain: false, ms: expect.any(Number) });
+  });
+
+  it('gaps.askAgainAt sets the bar, and off asks the decision model nothing and the model nothing more', async () => {
+    const run = async (edit: string, p: number): Promise<Harness> => {
+      const h = harness([[text(LEAD_IN), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [done()]], { edit: (t) => `${plain(t)}${edit}`, reading: reads(p) });
+      const s = await h.run(fresh(), { kind: 'start' });
+      await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
+      return h;
+    };
+    // The default, 0.85: 0.8 is below it, 0.85 at it.
+    expect((await run('', 0.8)).model.requests).toHaveLength(1);
+    expect((await run('', 0.85)).model.requests).toHaveLength(2);
+    // A bar of the app's own.
+    expect((await run('gaps:\n  askAgainAt: 0.5\n', 0.6)).model.requests).toHaveLength(2);
+    expect((await run('gaps:\n  askAgainAt: 0.5\n', 0.4)).model.requests).toHaveLength(1);
+    const off = await run('gaps:\n  askAgainAt: off\n', 0.99);
+    expect(off.model.requests).toHaveLength(1);
+    expect(onlyCheckingAsks(off)).toEqual([]);
+    expect(off.traces.at(-1)!.notesReading).toBeUndefined();
+    expect(off.said.at(-1)).toEqual([LEAD_IN, true]);
   });
 
   it('written beside a lead-in, the model asked once more says its answer after it: both said, in order, one final piece', async () => {
     const ANSWER = 'We do not mend brass, I am afraid. Anything else?';
-    const h = harness([[text('Let me check on that for you.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text(ANSWER), done()]], { edit: plain });
+    const h = harness([[text('Let me check on that for you.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [text(ANSWER), done()]], { edit: plain, reading: reads(0.95) });
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
     expect(h.model.requests).toHaveLength(2);
@@ -4581,7 +4636,7 @@ describe('unanswered_question', () => {
   });
 
   it('written beside a lead-in, the model asked once more may call an action: the lead-in is said as the call comes, and the round goes on', async () => {
-    const h = harness([[text('Let me check.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [call('c1', 'check_availability', { day: FRIDAY }), done('tool')], [text('Friday morning is free.'), done()]], { edit: plain });
+    const h = harness([[text('Let me check.'), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [call('c1', 'check_availability', { day: FRIDAY }), done('tool')], [text('Friday morning is free.'), done()]], { edit: plain, reading: reads(0.95) });
     const s = await h.run(fresh(), { kind: 'start' });
     await h.run(s, { kind: 'text', text: 'Do you mend brass, and can I come Friday?' });
     expect(h.model.requests).toHaveLength(3);
@@ -4591,7 +4646,7 @@ describe('unanswered_question', () => {
   });
 
   it('the model asked once more failing before it says anything ends the turn on the reply as said: no recovery line, no failure counted', async () => {
-    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [timeout], [timeout]], { edit: plain });
+    const h = harness([[text(REPLY), call('g1', 'unanswered_question', { question: QUESTION }), done('tool')], [timeout], [timeout]], { edit: plain, reading: reads(0.95) });
     const s = await h.run(fresh(), { kind: 'start' });
     const after = await h.run(s, { kind: 'text', text: 'Do you mend brass?' });
     expect(h.said.slice(-2)).toEqual([['I am not sure we mend brass. ', false], ['I can have someone call you back about it.', true]]);
@@ -4606,19 +4661,21 @@ describe('unanswered_question', () => {
 
   it('a second round of notes beside a reply in a row ends the turn, as does one in the last round: the model is asked once more once', async () => {
     const notes = (id: string, words: string): ModelEvent[] => [text(words), call(id, 'unanswered_question', { question: QUESTION }), done('tool')];
-    const twice = harness([notes('g1', 'Let me check.'), notes('g2', 'We do not mend brass.'), [text('Never asked.'), done()]], { edit: plain });
+    const twice = harness([notes('g1', 'Let me check.'), notes('g2', 'We do not mend brass.'), [text('Never asked.'), done()]], { edit: plain, reading: reads(0.95) });
     let s = await twice.run(fresh(), { kind: 'start' });
     s = await twice.run(s, { kind: 'text', text: 'Do you mend brass?' });
     expect(twice.model.requests).toHaveLength(2);
     expect(twice.said.slice(-2)).toEqual([['Let me check.', false], ['We do not mend brass.', true]]);
     expect(twice.traces.at(-1)!.gapNotes).toHaveLength(2);
     const lookups = Array.from({ length: MAX_ROUNDS - 1 }, (_, i) => [call(`c${i}`, 'check_availability', { day: FRIDAY }), done('tool')]);
-    const last = harness([...lookups, notes('g1', 'Friday is full, and we do not mend brass.'), [text('Never asked.'), done()]], { edit: plain });
+    const last = harness([...lookups, notes('g1', 'Friday is full, and we do not mend brass.'), [text('Never asked.'), done()]], { edit: plain, reading: reads(0.95) });
     s = await last.run(fresh(), { kind: 'start' });
     s = await last.run(s, { kind: 'text', text: 'Friday, and do you mend brass?' });
     expect(last.model.requests).toHaveLength(MAX_ROUNDS);
     expect(last.said.at(-1)).toEqual(['Friday is full, and we do not mend brass.', true]);
     expect(s.failures).toBe(0);
+    // In the last round the decision model is not asked: no round is left to ask the model in.
+    expect(onlyCheckingAsks(last)).toEqual([]);
   });
 
   it('records the question whole where agent.yaml says gaps.audit.question: keep', async () => {
@@ -4679,6 +4736,12 @@ describe('agent.yaml: gaps', () => {
     expect(yaml('gaps: { audit: { question: keep } }\n').value!.gaps).toEqual({ note: 'on', audit: { question: 'keep' } });
     expect(yaml('gaps: { note: maybe }\n').problems.map((p) => p.path)).toContain('gaps.note');
     expect(yaml('gaps: { audit: { question: whole } }\n').problems.map((p) => p.path)).toContain('gaps.audit.question');
+  });
+  it('askAgainAt is a probability or off, absent by default (the runtime reads 0.85 then)', () => {
+    expect(yaml('').value!.gaps.askAgainAt).toBeUndefined();
+    expect(yaml('gaps: { askAgainAt: 0.5 }\n').value!.gaps).toEqual({ note: 'on', askAgainAt: 0.5 });
+    expect(yaml('gaps: { askAgainAt: off }\n').value!.gaps).toEqual({ note: 'on', askAgainAt: 'off' });
+    for (const bad of ['1.5', '-0.1', 'maybe']) expect(yaml(`gaps: { askAgainAt: ${bad} }\n`).problems.map((p) => p.path)).toContain('gaps.askAgainAt');
   });
   it('refuses an action named unanswered_question: it is the runtime\'s own', () => {
     const r = agentBusinessProblems(BUSINESS.replace('actions:\n', 'actions:\n  unanswered_question:\n    about: Something else.\n    kind: lookup\n    params: {}\n'));

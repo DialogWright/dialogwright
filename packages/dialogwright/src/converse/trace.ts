@@ -146,6 +146,13 @@ export interface ConverseTraceRecord {
    * turn's lookups before it found (its outcome and topic), and the journey the call was in. Absent: none.
    */
   gapNotes?: GapNoteRecord[];
+  /**
+   * After a round whose only calls were notes written beside the agent's words, the decision model's reading of whether
+   * those words only said the line would check (converse/gaps.ts ONLY_CHECKING): its probability (null: it failed or was
+   * late), whether the agent model was asked once more for it (at agent.yaml's gaps.askAgainAt or above), and how long the
+   * reading took. Kept so the bar can be chosen again from calls taken. Absent: no such round, or gaps.askAgainAt off.
+   */
+  notesReading?: { p: number | null; askedAgain: boolean; ms: number };
   /** Whether the business was open at the turn (agent.yaml `business.open`); absent where it gives no opening hours. */
   open?: boolean;
   /** Written by a server after it let the call go to another (trace/store.ts): late, kept apart. */

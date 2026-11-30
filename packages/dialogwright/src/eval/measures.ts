@@ -122,6 +122,8 @@ export interface CheckReading {
 /** One caller turn's requests to the model, each with its true time. */
 export interface TurnTiming {
   requests: ModelRequestTime[];
+  /** After a notes-only round, the decision model's reading of the line's words (converse/trace.ts notesReading); absent: none. */
+  notesReading?: { p: number | null; askedAgain: boolean; ms: number };
 }
 
 export interface RunResult {

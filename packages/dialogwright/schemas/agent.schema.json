@@ -1833,6 +1833,20 @@
             "question"
           ],
           "additionalProperties": false
+        },
+        "askAgainAt": {
+          "description": "After a round whose only calls are \"unanswered_question\" written beside the agent's words, the decision model reads whether those words only say the line is going to check, leaving the caller waiting; at this probability or above, the agent model is asked once more (an empty answer ends the turn), and below it, or with no reading in time, the turn ends on the words as said. off: never asked once more, and the decision model not asked. Default: 0.85 (decided 2026-11-29).",
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "string",
+              "const": "off"
+            }
+          ]
         }
       },
       "additionalProperties": false

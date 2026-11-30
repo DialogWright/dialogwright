@@ -97,8 +97,8 @@ function appOf(dir: string, approved: readonly string[] = []): ConverseApp {
   return { ...app, knowledge: { kb, retriever: defaultRetriever(kb).retriever } };
 }
 
-/** A decision model that reads the lookup's question as `choice` at `p` (the check after speaking's questions at 0), keeping what it was asked. */
-function jevReading(choice: string, p: number): JevClient & { asked: JevRequest[] } {
+/** A decision model that reads the lookup's question as `choice` at `p` (its other yes-or-no questions at 0, or as `nouls` says), keeping what it was asked. */
+function jevReading(choice: string, p: number, nouls: Record<string, number> = {}): JevClient & { asked: JevRequest[] } {
   const asked: JevRequest[] = [];
   return {
     asked,
@@ -106,7 +106,7 @@ function jevReading(choice: string, p: number): JevClient & { asked: JevRequest[
       asked.push(req);
       const answers: AnswerMap = {};
       for (const id of Object.keys(req.questions)) {
-        answers[id] = id === LOOK_UP_QUESTION_ID ? { type: 'choice', choice, confidence: p, probabilities: { [choice]: p } } : { type: 'noul', noul: 0 };
+        answers[id] = id === LOOK_UP_QUESTION_ID ? { type: 'choice', choice, confidence: p, probabilities: { [choice]: p } } : { type: 'noul', noul: nouls[id] ?? 0 };
       }
       return { answers, model: 'fake', usage: { inputTokens: 0, outputTokens: 0, estimated: true }, latencyMs: 1, source: 'jev' };
     },
@@ -206,8 +206,9 @@ describe('the lookup', () => {
 
 describe('the lookup on a call', () => {
   // The live call that decided 2026-11-29: a lookup alone found no approved answer, the next round wrote a lead-in beside
-  // its note of the question, and the turn ended on the lead-in, the caller left in silence. The model is asked once more.
-  it('a lookup that finds nothing, then a lead-in written beside a note: the model is asked once more, and its answer is said after the lead-in', async () => {
+  // its note of the question, and the turn ended on the lead-in, the caller left in silence. The decision model reads the
+  // lead-in as only checking, and the model is asked once more.
+  it('a lookup that finds nothing, then a lead-in written beside a note: read as only checking, the model is asked once more, and its answer is said after the lead-in', async () => {
     const app = appOf(folder(), ['care-1']);
     const question = 'After it is mended, can I get it washed?';
     const ANSWER = 'We do not have an answer on washing yet, but the shop can call you back about it.';
@@ -216,10 +217,13 @@ describe('the lookup on a call', () => {
       [text('Let me check on that for you.'), call('g1', UNANSWERED_QUESTION, { question: 'Whether it can be washed once mended' }), done('tool')],
       [text(ANSWER), done()],
     ]);
-    const c = converseTestCall(app, { model, jev: jevReading('unanswered', 0.9), now: () => NOW });
+    const jev = jevReading('unanswered', 0.9, { onlyChecking: 0.97 });
+    const c = converseTestCall(app, { model, jev, now: () => NOW });
     await c.start();
     const said = await c.say(question);
     expect(said.join('')).toBe(`Let me check on that for you.${ANSWER}`);
+    expect(jev.asked.find((r) => 'onlyChecking' in r.questions)!.state).toEqual({ callerSaid: question, lineReply: 'Let me check on that for you.' });
+    expect(c.traces.at(-1)!.notesReading).toEqual({ p: 0.97, askedAgain: true, ms: expect.any(Number) });
     const turn = c.traces.at(-1)!;
     expect(turn.lookUps).toEqual([expect.objectContaining({ outcome: 'none' })]);
     expect(turn.gapNotes).toHaveLength(1);
@@ -267,20 +271,20 @@ describe('the lookup on a call', () => {
     expect(await checkApp(d, { todayIso: TODAY })).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'knowledge.journeys', message: 'knowledge.journeys names journeys, and the business has none' })]));
   });
 
-  // Rewritten for the behaviour decided 2026-11-29: where it took no third round, the model is asked once more after the note.
-  it('a note of a question the passage found does not answer carries what the turn\'s lookups found, and the model asked once more, its empty answer ending the turn', async () => {
+  // Rewritten for the behaviour decided 2026-11-29: the reply beside the note is read as an answer, so no third round.
+  it('a note of a question the passage found does not answer carries what the turn\'s lookups found, and its reply read as an answer takes no third round', async () => {
     const app = appOf(folder(), ['care-1']);
     const question = 'How should I clean it, is steam all right?';
     const noted = 'Whether a steam cleaner is all right on a mended item';
     const model = fakeModel([
       [call('k1', LOOK_UP, { question }), done('tool')],
       [text('Our care notes say a dry cloth, and say nothing of steam, so I would not want to guess.'), call('g1', UNANSWERED_QUESTION, { question: noted }), done('tool')],
-      [done()],
     ]);
-    const c = converseTestCall(app, { model, jev: jevReading('care', 0.9), now: () => NOW });
+    const c = converseTestCall(app, { model, jev: jevReading('care', 0.9, { onlyChecking: 0.05 }), now: () => NOW });
     await c.start();
     expect(await c.say(question)).toEqual(['Our care notes say a dry cloth, and say nothing of steam, so I would not want to guess.']);
-    expect((model as unknown as { requests: unknown[] }).requests).toHaveLength(3);
+    expect((model as unknown as { requests: unknown[] }).requests).toHaveLength(2);
+    expect(c.traces.at(-1)!.notesReading).toEqual({ p: 0.05, askedAgain: false, ms: expect.any(Number) });
     expect(c.traces.at(-1)!.gapNotes).toEqual([{ question: `<${noted.length} chars>`, lookUps: [{ outcome: 'answered', topic: 'care' }] }]);
     expect(c.audit.find((r) => r.type === 'converse_gap_note')!.detail).toEqual({ question: `<${noted.length} chars>`, lookUps: ['answered: care'] });
     // The console's call view says it on the turn, with the question as recorded.

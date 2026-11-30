@@ -10,7 +10,7 @@ import { scrubberOfValues } from '../audit/recording';
 import { speakableOn } from './speakable';
 import { checkArgs, idempotencyKey } from './actions';
 import { END_CALL, lineOn, LOOK_UP, UNANSWERED_QUESTION, TRANSFER_CALL, TRANSFER_LINE, type ActionSpec, type AgentBusiness } from './business/schema';
-import { GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
+import { askAgainAt, GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, ONLY_CHECKING, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
 import { lookUp, lookUpOffered, lookUpSpec, QUESTION_PARAM, type ConverseKnowledge, type LookUpRecord } from './knowledge';
 import { CHECK_NOTE_MARK, checkNote, claimsState, neutralised, readClaims, type ClaimsReading } from './claims';
 import { askWithin, askWithinWhy, changedParams, dayInWords, isConfirmed, isDeclinedWithoutChange, isWithdrawn, NO_LONGER_WANTS, probabilityOf, readBackBriefText, readBackText, readYesNo, shortReadBackText, shownParams, WITHDRAWN_AT, WRAPPING_UP, WRAPPING_UP_AT, type PendingReadBack, type ReadBackReading } from './confirm';
@@ -343,6 +343,33 @@ interface Turn {
   lookUps?: LookUpRecord[];
   /** Each question the business could not answer, noted this turn (unanswered_question), as the trace records it. */
   gapNotes?: GapNoteRecord[];
+  /** The decision model's reading after a notes-only round (ONLY_CHECKING), as the trace records it; absent where none was asked. */
+  notesReading?: NotesReading;
+}
+
+/**
+ * The decision model's reading of the line's words after a round whose only calls were notes (gaps.ts ONLY_CHECKING): its
+ * probability that they only say the line will check (null: it failed or was late), whether the model was asked once more
+ * for it, and how long the reading took.
+ */
+export interface NotesReading {
+  p: number | null;
+  askedAgain: boolean;
+  ms: number;
+}
+
+/**
+ * After a notes-only round, whether to ask the model once more: the decision model's reading of what the caller said and
+ * the line's words this turn so far, at the business's bar (gaps.askAgainAt) or above. A reading that fails or is late
+ * (the runtime's decision-model timeout) asks nothing more, as a turn ended on such a round before 2026-11-29.
+ */
+async function readNotes(t: Turn, at: number): Promise<boolean> {
+  const started = Date.now();
+  const answers = await askWithin(t.deps.jev, { callerSaid: t.said ?? '', lineReply: t.replies.join(' ') }, ONLY_CHECKING, t.deps.jevTimeoutMs);
+  const p = probabilityOf(answers?.onlyChecking);
+  const askedAgain = p !== null && p >= at;
+  t.notesReading = { p, askedAgain, ms: Date.now() - started };
+  return askedAgain;
 }
 
 /** Whether a call is one of the runtime's own that end the call (end_call, transfer_call), which the unsent rule refuses alike. */
@@ -1348,7 +1375,9 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     // second such round in a row, or one in the last round, ends the turn as a round with no calls does. With no words
     // beside them, or with any other call, the round goes on as every round with calls does.
     const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => c.name === UNANSWERED_QUESTION) && r.text.trim() !== '';
-    const asksOnce: boolean = notesOnly && !once && i < MAX_ROUNDS - 1;
+    // The bar where the model may be asked once more (gaps.askAgainAt); null: never, as on a round with no calls.
+    const bar: number | null = notesOnly && !once && i < MAX_ROUNDS - 1 ? askAgainAt(t.deps.business) : null;
+    const asksOnce: boolean = bar !== null;
     const final = r.calls.length === 0 || (notesOnly && !asksOnce);
     // The calls that act, a note set aside: a round that ends the call with a note beside it ends on its own words too.
     const acting = r.calls.filter((c) => c.name !== UNANSWERED_QUESTION);
@@ -1398,12 +1427,24 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       if (notesOnly) add(t.st, 'user', (await runCalls(t, r.calls)).results);
       return { ok: true };
     }
+    // After a notes-only round, the decision model reads the line's words while the notes run.
+    const reading = bar !== null ? readNotes(t, bar) : null;
     const { results, readBack } = ran ?? (await runCalls(t, r.calls));
     add(t.st, 'user', results);
     if (cut(t)) {
       // A read-back the caller never heard waits for no answer: nothing is done, and the model may call it again.
       if (readBack !== null) unheardReadBack(t);
       return interrupted(t, sp);
+    }
+    if (reading !== null) {
+      const again = await reading;
+      if (cut(t)) return interrupted(t, sp);
+      if (!again) {
+        // Read as an answer, or not read in time: the turn ends on the words as said, their last piece final now.
+        afterNotes = false;
+        sp.pay(true);
+        return { ok: true };
+      }
     }
     if (readBack !== null) {
       // A held read-back goes whole, not interruptible; the model's words before it went out as they came.
@@ -2076,6 +2117,7 @@ function traceRecordOf(t: Turn, input: Input, now: Date): { record: ConverseTrac
     ...(t.check !== undefined ? { check: t.check } : {}),
     ...(t.lookUps !== undefined ? { lookUps: t.lookUps } : {}),
     ...(t.gapNotes !== undefined ? { gapNotes: t.gapNotes } : {}),
+    ...(t.notesReading !== undefined ? { notesReading: t.notesReading } : {}),
     ...(t.carriedNote ? { carriedNote: true as const } : {}),
     ...(t.carriedNoteDropped ? { carriedNoteDropped: true as const } : {}),
     ...(t.route !== undefined ? { route: t.route } : {}),

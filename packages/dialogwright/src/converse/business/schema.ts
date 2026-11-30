@@ -597,6 +597,10 @@ export const agentBusinessSchema = z
       .strictObject({
         note: z.enum(['on', 'off']).default('on').describe(`on: the runtime's own "${UNANSWERED_QUESTION}" is offered to the agent model on every turn (never on an unclear one), to record a question the caller asked that neither the business information nor a lookup on the call answered, for the business to review (kb:gaps); it is said to no one and passed on to no one. off: it is not offered. Default: on (decided 2026-11-27).`),
         audit: z.strictObject({ question: z.enum(AUDIT_MASKS).describe('How the question is recorded: last4, mask, length, secret or keep.') }).optional().describe(`How "${UNANSWERED_QUESTION}"'s one param, the question in general terms, is recorded in the trace and the audit. Default: by its length (${UNANSWERED_QUESTION_AUDIT_DEFAULT}).`),
+        askAgainAt: z
+          .union([z.number().min(0).max(1), z.literal('off')])
+          .optional()
+          .describe(`After a round whose only calls are "${UNANSWERED_QUESTION}" written beside the agent's words, the decision model reads whether those words only say the line is going to check, leaving the caller waiting; at this probability or above, the agent model is asked once more (an empty answer ends the turn), and below it, or with no reading in time, the turn ends on the words as said. off: never asked once more, and the decision model not asked. Default: 0.85 (decided 2026-11-29).`),
       })
       .default({ note: 'on' })
       .describe(`The questions the business could not answer, noted by the agent model with the runtime's own "${UNANSWERED_QUESTION}" for the business to review (chapter 18 of the guide). Absent: offered on every turn, the question recorded by its length.`),

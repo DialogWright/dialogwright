@@ -427,7 +427,7 @@ export function modelUseOfCall(traceDir: string, callId: string): { turns: TurnT
       found = true;
     }
     // The reply's requests: a correction's (the check after speaking's) are not what the caller waited for, and its failure is silent.
-    if (typeof r.said === 'string' && Array.isArray(r.model?.requests)) turns.push({ requests: (r.model.requests as ModelRequestTime[]).filter((q) => q.correction !== true) });
+    if (typeof r.said === 'string' && Array.isArray(r.model?.requests)) turns.push({ requests: (r.model.requests as ModelRequestTime[]).filter((q) => q.correction !== true), ...(r.notesReading !== undefined && r.notesReading !== null && typeof r.notesReading === 'object' ? { notesReading: r.notesReading } : {}) });
     const check = r.check;
     if (check !== null && typeof check === 'object') {
       // A correction that failed or that the model declined said nothing: none was made on the call.

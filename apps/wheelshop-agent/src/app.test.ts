@@ -637,23 +637,23 @@ describe('the shop\'s knowledge base', () => {
     expect(result).toContain('You may put it in your own words');
   });
 
-  // Rewritten for the behaviour decided 2026-11-29: where the note took no further round, the model is now asked once more.
-  it('a question the aftercare passage does not answer is noted for the shop beside the reply, its question whole, and the model asked once more, its empty answer ending the turn (unanswered_question, decided 2026-11-27 and 2026-11-29)', async () => {
+  // Rewritten for the behaviour decided 2026-11-29: the reply beside the note is read as an answer, so no further round.
+  it('a question the aftercare passage does not answer is noted for the shop beside the reply, its question whole, and the reply read as an answer takes no further round (unanswered_question, decided 2026-11-27 and 2026-11-29)', async () => {
     const { app } = wheelshop({ now: () => KB_NOW });
     const question = 'Is a touchless car wash all right after the refinish?';
     const noted = 'Whether a touchless car wash is all right after a refinish';
     const model = fakeConverseModel([
       [call('k1', 'look_up', { question }), done('tool')],
       [text('Our aftercare notes say to hand wash for the first week, and they don\'t cover touchless washes, so I won\'t guess. I can have someone from the shop call you back about it.'), call('g1', 'unanswered_question', { question: noted }), done('tool')],
-      [done()],
     ]);
     const c = converseTestCall(app, { model, jev: knowledgeJev('aftercare'), now: () => new Date(KB_NOW), env: { SHOP_PHONE } });
     await c.start();
     await c.say(question);
     const requests = (model as unknown as { requests: readonly unknown[] }).requests;
     expect(toolNames(model as unknown as { requests: readonly unknown[] })).toContain('unanswered_question');
-    // The lookup's round, the reply with the note beside it, and the model asked once more, answering with nothing.
-    expect(requests).toHaveLength(3);
+    // The lookup's round, then the reply with the note beside it, read by the decision model as an answer: no third round.
+    expect(requests).toHaveLength(2);
+    expect(c.traces.at(-1)!.notesReading).toEqual({ p: 0.05, askedAgain: false, ms: expect.any(Number) });
     const turn = c.traces.at(-1)!;
     expect(turn.gapNotes).toEqual([{ question: noted, lookUps: [{ outcome: 'answered', topic: 'aftercare' }], journey: 'root' }]);
     expect(c.audit.find((r) => r.type === 'gate' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ verdict: 'ALLOW', call: `unanswered_question(question=${noted})` });
