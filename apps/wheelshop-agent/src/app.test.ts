@@ -541,6 +541,19 @@ describe('after hours', () => {
     expect(system).toContain('Never say when someone will call back.');
     expect(system).not.toMatch(/working day/i);
   });
+
+  it('tells the model a window the caller chose, picked from those offered or said yes to, is settled and never asked about again (decided 2026-11-29)', async () => {
+    const { app } = wheelshop({ now: () => NOW });
+    const model = fakeConverseModel([...dropped(), [text('Hello.'), done()]]);
+    const c = converseTestCall(app, { model, jev: routingJev(), now: () => new Date(NOW), env: { SHOP_PHONE } });
+    await c.start();
+    await c.say('I curbed my Civic, can I bring it in Tuesday afternoon?');
+    const system = systemOf(model);
+    expect(system).toContain('A window is chosen once they pick one of the windows you offered them with its date and drop-off time, or say yes to the one you told them; it is then settled, so go on to what is still needed without asking about it again.');
+    expect(system).not.toContain('and accepted it. Where they named');
+    const sendRequest = (model.requests.at(-1) as { tools: { name: string; description: string }[] }).tools.find((t) => t.name === 'send_request')!;
+    expect(sendRequest.description).toContain('drop-off time from you and chosen it:');
+  });
 });
 
 describe('a caller who asks for a person (transfer_call, decided 2026-11-26)', () => {

@@ -112,13 +112,21 @@ journeys:
     when: The caller wants a wheel repaired (they describe damage to their wheels, or ask whether it can be fixed), a price, to bring a car in, or someone from the shop to call them.
     for: { account: none }
     # assumption: the owner corrects these (the goal and the limits: what a callback note carries, no callback times, no dealership rates)
+    # A window the caller chose is settled (decided 2026-11-29). With the window "accepted" here, in send_request's
+    # description and in its slot param, the line asked again whether a window worked after the caller had picked one
+    # of two offered with their times, often with the number and texting in the same breath (a live call, 2026-11-29:
+    # three questions at once; 17 such re-asks in 247 simulated request calls since the words came in, none before).
+    # "Chosen", said once to mean the pick or the yes, held it to 5 in 160 replies on those calls, from about one in four.
     goal: "Send the shop the caller's request: a repair request with a drop-off window, or, where the caller wants a call rather than a drop-off, a callback note; read back and confirmed by the caller."
     instructions: >-
       Collect what send_request needs, in whatever order the caller gives it, and look the day up before offering
       a window. The read-back holds nothing new to the caller: before send_request is called, they have heard from
-      you the window's day, its date and its drop-off time, and accepted it. Where they named a day and a time of
-      day that match exactly one window, tell them which window that is and ask whether it works, rather than
-      leaving them to hear it first in the read-back. Where the caller wants someone from the shop to call them instead, or can't or won't set up a
+      you the window's day, its date and its drop-off time, and chosen it. A window is chosen once they pick one of
+      the windows you offered them with its date and drop-off time, or say yes to the one you told them; it is then
+      settled, so go on to what is still needed without asking about it again. Where they named a day and a time of
+      day themselves that match exactly one window, and have not yet heard its date and drop-off time from you, tell
+      them which window that is and ask whether it works, rather than leaving them to hear it first in the read-back.
+      Where the caller wants someone from the shop to call them instead, or can't or won't set up a
       drop-off, leave_callback carries it: their name, the number to call back, what it is about and any notes
       for the shop, and nothing else. Never say when someone will call back. Don't discuss dealership accounts
       or their rates. A request already sent on this call is not sent again; a change to it goes in a callback note
@@ -276,7 +284,7 @@ actions:
       Send the shop a customer's repair request with the drop-off window they picked, for anyone who is not a
       dealership account. Ask whether we may text them at their number before calling it. Call it as soon as
       you have every detail, the drop-off window among them once the customer has heard its day, date and
-      drop-off time from you and accepted it: the request is then read back to the customer and sent on their
+      drop-off time from you and chosen it: the request is then read back to the customer and sent on their
       yes, so it is not in until this is called and confirmed.
     kind: change
     params:
@@ -289,7 +297,7 @@ actions:
       # wheel") read "with curb rash on front right wheel on one of its wheels" before (a simulated call, 2026-11-26).
       damage: { type: text, about: "The kind of damage, with where it is when the customer says (which wheel, or where on it), short and in their own terms: a phrase the read-back says after the word for (for example: curb rash, curb rash on the front right, a deep scratch on the face), never a sentence, and never how many wheels (the wheels param says that)." }
       finish: { type: choice, options: [the bright metal finish, the painted finish, the mixed metal finish, a finish the shop will check], about: "The wheel's face, asked plainly: is it bright metal coloured, painted (such as grey or black), or a combination of both? Pick from what the caller says: shiny, machined or bright metal is the bright metal finish; painted is the painted finish; a mix of both is the mixed metal finish; not sure, or they cannot say, is a finish the shop will check. The read-back says the option as it is. Whether it is diamond cut is the shop's to work out from it, never the caller's to hear." }
-      slot: { type: slot, from: check_availability, about: "The drop-off window the customer accepted, from check_availability's results, after hearing its day, date and drop-off time from you." }
+      slot: { type: slot, from: check_availability, about: "The drop-off window the customer chose, from check_availability's results, after hearing its day, date and drop-off time from you." }
       callbackNumber: { type: phone, about: The best number to reach them on. }
       textOk: { type: choice, options: ["yes", "no"], about: "Whether they agreed to be texted at that number, as they answered when asked." }
       notes: { type: text, optional: true, about: "Anything else the caller wants the shop to know, in short (for example: can't send a photo, call instead; or best reached after 3). Leave it out when there is nothing." }
