@@ -10,7 +10,7 @@ import { scrubberOfValues } from '../audit/recording';
 import { speakableOn } from './speakable';
 import { checkArgs, idempotencyKey } from './actions';
 import { END_CALL, lineOn, LOOK_UP, UNANSWERED_QUESTION, TRANSFER_CALL, TRANSFER_LINE, type ActionSpec, type AgentBusiness } from './business/schema';
-import { GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, NOTED_RESULT, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
+import { GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
 import { lookUp, lookUpOffered, lookUpSpec, QUESTION_PARAM, type ConverseKnowledge, type LookUpRecord } from './knowledge';
 import { CHECK_NOTE_MARK, checkNote, claimsState, neutralised, readClaims, type ClaimsReading } from './claims';
 import { askWithin, askWithinWhy, changedParams, dayInWords, isConfirmed, isDeclinedWithoutChange, isWithdrawn, NO_LONGER_WANTS, probabilityOf, readBackBriefText, readBackText, readYesNo, shortReadBackText, shownParams, WITHDRAWN_AT, WRAPPING_UP, WRAPPING_UP_AT, type PendingReadBack, type ReadBackReading } from './confirm';
@@ -920,7 +920,7 @@ async function runUnansweredQuestion(t: Turn, c: Extract<ModelEvent, { type: 'to
   await record(t, { type: 'converse_gap_note', detail: { question: note.question, lookUps: note.lookUps.map(gapLookUpText), ...(note.journey !== undefined ? { journey: note.journey } : {}) } });
   traceTool(t, spec, UNANSWERED_QUESTION, call.params, 'ran');
   (t.gapNotes ??= []).push(note);
-  results.push({ type: 'tool_result', id: c.id, content: NOTED_RESULT });
+  results.push({ type: 'tool_result', id: c.id, content: NOTED });
 }
 
 /**

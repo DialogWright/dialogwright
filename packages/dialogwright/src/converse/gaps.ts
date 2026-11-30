@@ -23,15 +23,8 @@ export const UNANSWERED_QUESTION_ABOUT = 'An internal record the line keeps for 
 /** What the question is, for the model. */
 export const GAP_QUESTION_ABOUT = 'The question the business could not answer, written as the question in general terms, without the caller\'s name or any of their details.';
 
-/** The note recorded, as the audit keeps it: one short fact. */
+/** What the model is told once a note is recorded: one short fact. */
 export const NOTED = 'Recorded for the business to review.';
-
-/**
- * What the model is told once a note is recorded: the fact, and that the note changes nothing for the caller, so the
- * model asked once more after it (turn.ts converse) knows its reply may already be complete. Context, never words for a
- * reply (decided 2026-11-29: told the fact alone, the model asked once more said again what its reply had said).
- */
-export const NOTED_RESULT = `${NOTED} It changes nothing for the caller: where your reply already told them what you could and could not answer, it is complete, and nothing more needs saying.`;
 
 /** Whether the app has unanswered_question: on unless agent.yaml's `gaps.note` is off (in the gate; offered on every turn but an unclear one). */
 export function unansweredQuestionOffered(b: AgentBusiness): boolean {

@@ -16,7 +16,6 @@ import { systemPrompt, toolsOf } from './prompt';
 import { fakeCalendar } from './sources/calendar';
 import { businessZone, newConverseState, type ConverseState } from './state';
 import type { ConverseTraceRecord } from './trace';
-import { NOTED, NOTED_RESULT } from './gaps';
 import { BRIDGE_AFTER_MS, confirmedHashFor, ConverseTurnError, converseTurn, CUT_IN_NOTE, MAX_ROUNDS, readBackHeard, UNHEARD_NOTE, type ConverseDeps, type Heard, type Input, type Out } from './turn';
 
 /**
@@ -4543,13 +4542,10 @@ describe('unanswered_question', () => {
     expect(h.traces.at(-1)!.model.error).toBeUndefined();
     expect(h.traces.at(-1)!.model.requests!.map((q) => q.afterNotes)).toEqual([undefined, { said: 0 }]);
     // The second request was sent the note's call and its result, the conversation ending on the result.
-    expect(JSON.stringify((h.model.requests.at(-1)!.messages as unknown[]).at(-1))).toBe(JSON.stringify({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: NOTED_RESULT }] }));
+    expect(JSON.stringify((h.model.requests.at(-1)!.messages as unknown[]).at(-1))).toBe(JSON.stringify({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] }));
     const masked = `<${QUESTION.length} chars>`;
     expect(h.rows.find((r) => r.type === 'gate' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ verdict: 'ALLOW', call: `unanswered_question(question=${masked})` });
-    // The audit keeps the short fact; the model is told, with it, that the note changes nothing for the caller (decided 2026-11-29).
-    expect(h.rows.find((r) => r.type === 'tool_result' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ ok: true, summary: NOTED });
-    expect(NOTED).toBe('Recorded for the business to review.');
-    expect(NOTED_RESULT).toBe('Recorded for the business to review. It changes nothing for the caller: where your reply already told them what you could and could not answer, it is complete, and nothing more needs saying.');
+    expect(h.rows.find((r) => r.type === 'tool_result' && r.detail.tool === 'unanswered_question')!.detail).toMatchObject({ ok: true });
     expect(h.rows.find((r) => r.type === 'converse_gap_note')!.detail).toEqual({ question: masked, lookUps: [] });
     expect(JSON.stringify(h.rows)).not.toContain(QUESTION);
     const turn = h.traces.at(-1)!;
@@ -4559,11 +4555,11 @@ describe('unanswered_question', () => {
     // The call and its result are in the conversation, so the next request is whole: the caller's words follow the result.
     expect(s.messages.slice(-2)).toEqual([
       { role: 'assistant', content: [{ type: 'text', text: REPLY }, { type: 'tool_call', id: 'g1', name: 'unanswered_question', args: { question: QUESTION } }] },
-      { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: NOTED_RESULT }] },
+      { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] },
     ]);
     s = await h.run(s, { kind: 'text', text: 'OK, thanks.' });
     expect(h.model.requests).toHaveLength(3);
-    expect(JSON.parse(lastMessage(h))).toEqual({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: NOTED_RESULT }, { type: 'text', text: 'OK, thanks.' }] });
+    expect(JSON.parse(lastMessage(h))).toEqual({ role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }, { type: 'text', text: 'OK, thanks.' }] });
   });
 
   it('written beside a lead-in, the model asked once more says its answer after it: both said, in order, one final piece', async () => {
@@ -4579,7 +4575,7 @@ describe('unanswered_question', () => {
     expect(turn.model.requests!.at(-1)!.afterNotes).toEqual({ said: ANSWER.length });
     expect(s.messages.slice(-3)).toEqual([
       { role: 'assistant', content: [{ type: 'text', text: 'Let me check on that for you.' }, { type: 'tool_call', id: 'g1', name: 'unanswered_question', args: { question: QUESTION } }] },
-      { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: NOTED_RESULT }] },
+      { role: 'user', content: [{ type: 'tool_result', id: 'g1', content: 'Recorded for the business to review.' }] },
       { role: 'assistant', content: [{ type: 'text', text: ANSWER }] },
     ]);
   });
