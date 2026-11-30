@@ -71,9 +71,9 @@
 
 | Topic | Title | How the agent model may give its passage |
 | --- | --- | --- |
-| `aftercare` | Caring for a refinished wheel | worded for the caller's question (`risk: low`) |
+| `aftercare` | Caring for and washing a refinished wheel | worded for the caller's question (`risk: low`) |
 | `diamond_cut` | What diamond cutting is | worded for the caller's question (`risk: low`) |
-| `refinish_guarantee` | How long a refinish lasts | as written (by instruction only) |
+| `refinish_guarantee` | The refinish guarantee: how long it lasts and what it covers | as written (by instruction only) |
 | `sensors_balancing` | Tyre pressure sensors and balancing | as written (by instruction only) |
 | `cracked_bent` | Cracked or bent wheels | as written (by instruction only) |
 
