@@ -6,6 +6,11 @@
  * still the demo's assumptions for the owner to correct (DESIGN.md, "The demo's assumptions").
  */
 export const SHOP_TEXTS = {
+  // Put before every text the shop sends (shop.ts deliver), to the caller and to the shop's phone alike: the demo's
+  // texts go out under its owner's sole-proprietor registration as a development and test line, so each says so
+  // (the carriers' 10DLC review: the brand on file must be who the texts come from; decided 2026-11-30). A real
+  // shop's line sets it to '' (no label) or its own name.
+  label: 'DialogWright test line',
   // To the caller, once the request is confirmed and only with their yes to being texted (the gate's rule on
   // send_photo_request). The first text to a number says how to opt out (assumption: the owner corrects these;
   // Twilio answers STOP itself).
@@ -25,7 +30,7 @@ export const SHOP_TEXTS = {
   // Quote and confirm (DESIGN.md "Quote and confirm"): the shop quotes a request from its page, the customer replies
   // to book. Sent only to a request whose caller said yes to texts. {wheels} is "wheel" or "two wheels", {price}
   // "$180", {day} "Tuesday, Nov 10", {window} the window's own words (agent.yaml's label), {word} the reply word.
-  quote: 'Example Wheel Works: your quote for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it.',
+  quote: 'Your quote from Example Wheel Works for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it.',
   // The word the customer replies to book (assumption: the owner corrects these). Not YES, which Twilio takes as an
   // opt-in keyword. Read by the decision model, not matched: "confirm", "yes confirm" or "sounds good, book it" count.
   confirmWord: 'CONFIRM',
@@ -44,5 +49,5 @@ export const SHOP_TEXTS = {
   quoteLate: '{name}, ...{last4} replied to quote {ref} after it lapsed, so call them. They wrote',
   quoteFull: '{name}, ...{last4} replied to book quote {ref}, but {day}, {window} is full now, so call them. They wrote',
   // To the customer, only where the shop ticks "text them" as it withdraws a quote from its page (by default it does not).
-  quoteWithdrawn: 'Example Wheel Works: we\'ve withdrawn your quote for the {wheels} on your {vehicle}. We\'ll be in touch.',
+  quoteWithdrawn: 'Example Wheel Works has withdrawn your quote for the {wheels} on your {vehicle}. We\'ll be in touch.',
 } as const;

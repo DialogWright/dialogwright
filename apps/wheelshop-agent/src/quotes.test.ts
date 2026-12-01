@@ -26,7 +26,9 @@ const SHOP = '+15555550190';
 const REQUEST = { name: 'Jordan Lee', vehicle: '2020 BMW 3 Series', wheels: 'one', damage: 'curb rash', finish: 'the mixed metal finish', slot: '2026-11-12:morning', callbackNumber: '+15555550177', textOk: 'yes' };
 /** The page's forms, as a test draws them. */
 const FORMS = { action: '/wheelshop-agent/shop/quote', withdraw: '/wheelshop-agent/shop/withdraw', token: () => 't' };
-const QUOTE_TEXT = 'Example Wheel Works: your quote for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, morning window, dropped off by 8 AM. Reply CONFIRM to book it.';
+/** The label every text the shop sends carries before its words (SHOP_TEXTS.label). */
+const L = 'DialogWright test line: ';
+const QUOTE_TEXT = 'Your quote from Example Wheel Works for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, morning window, dropped off by 8 AM. Reply CONFIRM to book it.';
 
 const dirs: string[] = [];
 let running: RunningServer | null = null;
@@ -101,7 +103,7 @@ describe('a quote sent', () => {
     expect(sys.roomIn('2026-11-12', 'morning')).toBe(2);
     const r = await sendQuote(sys, texts, { request: 'R101', version: '0', price: '$180', slot: '2026-11-12 morning' }, T0, TZ);
     expect(r).toMatchObject({ ok: true, repeat: false, quote: { ref: 'Q101', request: 'R101', price: '18000', day: '2026-11-12', window: 'morning', to: '5555550177', holdUntil: '2026-11-10T16:05:00.000Z', cutoff: '2026-11-12T02:00:00.000Z' } });
-    expect(sent.map((t) => [t.to, t.body])).toEqual([['+15555550177', QUOTE_TEXT]]);
+    expect(sent.map((t) => [t.to, t.body])).toEqual([['+15555550177', L + QUOTE_TEXT]]);
     // The window is held by the quote now, standing for the request's own place: one car less room, for the dealerships' calendar too.
     expect(sys.roomIn('2026-11-12', 'morning')).toBe(2);
     expect(sys.requestStatus(sys.requests[0]!)).toBe('quoted');
@@ -185,8 +187,8 @@ describe('the customer\'s reply', () => {
     // The model was asked the app's typed questions, with the quote and the word it asked for.
     expect(m.asked).toEqual([{ questions: QUOTE_QUESTIONS, about: { quote: QUOTE_TEXT, replyWord: 'CONFIRM' } }]);
     expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([
-      ['+15555550177', "You're booked with Example Wheel Works for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then."],
-      [SHOP, 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101).'],
+      ['+15555550177', L + "You're booked with Example Wheel Works for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then."],
+      [SHOP, L + 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101).'],
     ]);
     expect(sys.bookings).toMatchObject([{ ref: 'B101', quote: 'Q101', request: 'R101', cars: 'one', vehicles: '2020 BMW 3 Series', day: '2026-11-12', window: 'morning', price: '18000' }]);
     expect(sys.statusOf(sys.quotes[0]!)).toBe('booked');
@@ -201,7 +203,7 @@ describe('the customer\'s reply', () => {
     // A second yes books nothing more: the quote is booked, so it is a text like any other.
     await onText(message('CONFIRM'), ctx(sys, texts, m.decide, T0 + 2 * HOUR));
     expect(sys.bookings).toHaveLength(1);
-    expect(sent.at(-1)!.body).toBe('Text from Jordan Lee, ...0177, about their 2020 BMW 3 Series request.: CONFIRM');
+    expect(sent.at(-1)!.body).toBe(L + 'Text from Jordan Lee, ...0177, about their 2020 BMW 3 Series request.: CONFIRM');
   });
 
   it('"can we do Wednesday instead?" is forwarded to the shop, and the hold stays', async () => {
@@ -209,7 +211,7 @@ describe('the customer\'s reply', () => {
     const { texts, sent } = sender();
     await quoted(sys, texts);
     await onText(message('can we do Wednesday instead?'), ctx(sys, texts, model(0.04, 0.95).decide, T0 + HOUR));
-    expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([[SHOP, 'Reply from Jordan Lee, ...0177: can we do Wednesday instead?']]);
+    expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([[SHOP, L + 'Reply from Jordan Lee, ...0177: can we do Wednesday instead?']]);
     expect(sys.bookings).toEqual([]);
     expect(sys.statusOf(sys.quotes[0]!)).toBe('waiting');
     expect(sys.roomIn('2026-11-12', 'morning')).toBe(2);
@@ -236,8 +238,8 @@ describe('the customer\'s reply', () => {
     expect(m.asked).toEqual([]);
     expect(sys.bookings).toEqual([]);
     expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([
-      [SHOP, 'Quote Q101 for Jordan Lee, ...0177 lapsed with no reply: Thursday, Nov 12, morning is free again.'],
-      [SHOP, 'Jordan Lee, ...0177 replied to quote Q101 after it lapsed, so call them. They wrote: yes confirm'],
+      [SHOP, L + 'Quote Q101 for Jordan Lee, ...0177 lapsed with no reply: Thursday, Nov 12, morning is free again.'],
+      [SHOP, L + 'Jordan Lee, ...0177 replied to quote Q101 after it lapsed, so call them. They wrote: yes confirm'],
     ]);
   });
 
@@ -248,7 +250,7 @@ describe('the customer\'s reply', () => {
     // A calendar that changed under the hold: the window over full (as a capacity lowered after a restart would leave it).
     sys.booked.set('2026-11-12 morning', 3);
     await onText(message('Confirm!'), ctx(sys, texts, model(0.95, 0.03).decide, T0 + HOUR));
-    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: 'Jordan Lee, ...0177 replied to book quote Q101, but Thursday, Nov 12, morning is full now, so call them. They wrote: Confirm!' });
+    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: L + 'Jordan Lee, ...0177 replied to book quote Q101, but Thursday, Nov 12, morning is full now, so call them. They wrote: Confirm!' });
     expect(sys.bookings).toEqual([]);
   });
 
@@ -264,7 +266,7 @@ describe('the customer\'s reply', () => {
     await onText(message('CONFIRM'), ctx(sys, texts, decide, T0 + HOUR));
     expect(sys.bookings).toEqual([]);
     expect(sys.statusOf(sys.quotes[1]!)).toBe('waiting');
-    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: 'Reply from Jordan Lee, ...0177: CONFIRM' });
+    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: L + 'Reply from Jordan Lee, ...0177: CONFIRM' });
   });
 
   it('two yeses read at once book the request once', async () => {
@@ -281,8 +283,8 @@ describe('the customer\'s reply', () => {
     release();
     await both;
     expect(sys.bookings).toHaveLength(1);
-    expect(sent.filter((t) => t.body.startsWith("You're booked"))).toHaveLength(1);
-    expect(sent.map((t) => t.body)).toContain('Reply from Jordan Lee, ...0177: yes, confirm');
+    expect(sent.filter((t) => t.body.startsWith(`${L}You're booked`))).toHaveLength(1);
+    expect(sent.map((t) => t.body)).toContain(L + 'Reply from Jordan Lee, ...0177: yes, confirm');
     // Every text took a reference of its own.
     expect(new Set(sys.texts.map((t) => t.ref)).size).toBe(sys.texts.length);
   });
@@ -309,8 +311,8 @@ describe('the customer\'s reply', () => {
     await onText(message('CONFIRM'), ctx(sys, texts, model(0.97, 0.02).decide, T0 + HOUR));
     expect(sys.bookings).toHaveLength(1);
     expect(sent.slice(1)).toEqual([
-      { to: '+15555550177', body: "You're booked with Example Wheel Works for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then." },
-      { to: SHOP, body: 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101). Customer not texted (limited): call them.' },
+      { to: '+15555550177', body: L + "You're booked with Example Wheel Works for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then." },
+      { to: SHOP, body: L + 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101). Customer not texted (limited): call them.' },
     ]);
   });
 
@@ -324,7 +326,7 @@ describe('the customer\'s reply', () => {
     await onText(message('', '+445555550177', [photo]), ctx(sys, texts, m.decide, T0 + HOUR));
     expect(m.asked).toEqual([]);
     expect(sys.bookings).toEqual([]);
-    expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([[SHOP, 'Text from ...0177 (no request on file).: CONFIRM'], [SHOP, 'Text from ...0177 (no request on file).']]);
+    expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([[SHOP, L + 'Text from ...0177 (no request on file).: CONFIRM'], [SHOP, L + 'Text from ...0177 (no request on file).']]);
     expect(sys.received.map((r) => r.request)).toEqual([undefined, undefined]);
   });
 
@@ -372,7 +374,7 @@ describe('a quote withdrawn', () => {
     // With the box ticked, on a new quote, the customer is told in the shop's words.
     await sendQuote(sys, texts, { request: 'R101', version: '1', price: '180', slot: '2026-11-12 morning' }, T0 + 4 * HOUR, TZ);
     expect(await withdrawQuote(sys, texts, { request: 'R101', quote: 'Q102', tell: true }, T0 + 5 * HOUR)).toMatchObject({ ok: true, texted: true });
-    expect(sent.at(-1)).toMatchObject({ to: '+15555550177', body: "Example Wheel Works: we've withdrawn your quote for the wheel on your 2020 BMW 3 Series. We'll be in touch." });
+    expect(sent.at(-1)).toMatchObject({ to: '+15555550177', body: L + "Example Wheel Works has withdrawn your quote for the wheel on your 2020 BMW 3 Series. We'll be in touch." });
   });
 
   it('the card shows a quote that was not texted, and why, with the number to call', async () => {
@@ -408,7 +410,7 @@ describe('the hold lapses', () => {
     const env = (n: string): string | undefined => (n === 'SHOP_PHONE' ? SHOP : undefined);
     expect(await lapseDue(sys, texts, env, T0 + 24 * HOUR - 60_000)).toEqual([]);
     expect((await lapseDue(sys, texts, env, T0 + 24 * HOUR)).map((q) => q.ref)).toEqual(['Q101']);
-    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: 'Quote Q101 for Jordan Lee, ...0177 lapsed with no reply: Thursday, Nov 12, morning is free again.' });
+    expect(sent.at(-1)).toMatchObject({ to: SHOP, body: L + 'Quote Q101 for Jordan Lee, ...0177 lapsed with no reply: Thursday, Nov 12, morning is free again.' });
     expect(sys.roomIn('2026-11-12', 'morning')).toBe(3);
     expect(sys.requestStatus(sys.requests[0]!)).toBe('lapsed');
     // Once: the next check finds nothing to lapse.
@@ -528,7 +530,7 @@ describe('the form on the server', () => {
     const res = await post(base, form);
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('/wheelshop-agent/shop#R101');
-    expect(sent.map((t) => [t.to, t.body])).toEqual([['+15555550177', QUOTE_TEXT]]);
+    expect(sent.map((t) => [t.to, t.body])).toEqual([['+15555550177', L + QUOTE_TEXT]]);
     // The same form again (a double submit): no second quote, no second text.
     expect((await post(base, form)).status).toBe(303);
     expect(sent).toHaveLength(1);

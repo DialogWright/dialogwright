@@ -80,21 +80,21 @@ The maintainer's decisions (2026-11-08; the agent-mode design's calls 52 and 53)
 8. **The page's sender is held to its numbers** (call 53): the shop page texts through the app's sender (`AppPageDeps.texts`) wrapped in an allow-list (`allowListTexts`): the shop's phone, and a request's callback number whose caller said yes to texts. Any other number is refused (`refused`, never sent) and logged by its last four. The page's texts' keys (`quote R101 0`, `lapsed Q101`, `withdrawn Q101`) are the audit's ids, so they hold references only, no number and no name.
 9. **The decision model is asked only for a waiting quote**: every asking is a model call (the audit's `text_decision` row counts its tokens), and the engine puts no limit on how often a hook asks, so a text from any other number is never sent to the model.
 
-The texts' words (`src/shopTexts.ts`, each a fixed line the code fills):
+The texts' words (`src/shopTexts.ts`, each a fixed line the code fills). Every text, to the customer and to the shop alike, goes out with `SHOP_TEXTS.label` and a colon before these words ("DialogWright test line: ..."): the demo texts from its owner's sole-proprietor 10DLC registration, as a development and test line, and the carriers want each text to say who it is from (decided 2026-11-30, after a campaign registered under the DialogWright brand for texts naming the shop was rejected). A real shop's line sets the label to '' or its own name.
 
 | Text | To | Default words |
 |---|---|---|
-| `quote` | the customer | Example Wheel Works: your quote for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it. |
+| `quote` | the customer | Your quote from Example Wheel Works for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it. |
 | `booked` | the customer | You're booked with Example Wheel Works for {day}, {window}. Thanks, see you then. |
 | `quoteReply` | the shop | Reply from {name}, ...{last4}: (the customer's words) |
 | `quoteBooked` | the shop | Booked from quote {ref}: {name}, ...{last4}, {vehicle}, {day}, {window}, {price} ({booking}). |
 | `customerNotTexted` | the shop, after `quoteBooked` | Customer not texted ({status}): call them. |
-| `quoteWithdrawn` | the customer, only where the shop ticks it | Example Wheel Works: we've withdrawn your quote for the {wheels} on your {vehicle}. We'll be in touch. |
+| `quoteWithdrawn` | the customer, only where the shop ticks it | Example Wheel Works has withdrawn your quote for the {wheels} on your {vehicle}. We'll be in touch. |
 | `quoteLapsed` | the shop | Quote {ref} for {name}, ...{last4} lapsed with no reply: {day}, {window} is free again. |
 | `quoteFull` | the shop | {name}, ...{last4} replied to book quote {ref}, but {day}, {window} is full now, so call them. They wrote: (the customer's words) |
 | `quoteLate` | the shop | {name}, ...{last4} replied to quote {ref} after it lapsed, so call them. They wrote: (the customer's words) |
 
-So a quote reads: "Example Wheel Works: your quote for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, drop off by 8 in the morning, ready by about noon. Reply CONFIRM to book it." ({window} in a customer's text is the window's own words, `windows[].says`; in the shop's, its name.)
+So a quote reads: "DialogWright test line: Your quote from Example Wheel Works for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, drop off by 8 in the morning, ready by about noon. Reply CONFIRM to book it." ({window} in a customer's text is the window's own words, `windows[].says`; in the shop's, its name.)
 
 **Call 53** (the review, decided by the maintainer, 2026-11-08): a superseded, withdrawn or booked quote is never booked, nor a request twice (the quote looked at again once the model answers); a lapsed quote never books; the booking's and the quote's texts' receipts are checked and said; numbers are matched exactly (`+1` only), and the booked text goes to the number that consented; `acceptsQuote` is the goal only, `asksChange` under 0.5; `ctx.decide` is costed in the audit, and asked only for a waiting quote; the page texts through an allow-list; the forms check Origin and Sec-Fetch-Site; a waiting quote may be withdrawn; the texts in a day are counted with re-quotes. Each is above, and in [the agent-mode design's call 53](../../docs/designs/2026-11-08-agent-mode.md).
 

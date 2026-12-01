@@ -517,7 +517,8 @@ export async function sendText(sys: Systems, texts: Texts | null | undefined, no
 export const NOT_SENT: readonly string[] = ['failed', 'limited', 'refused', 'printed'];
 
 /** sendText, with the text as kept (its status: whether it went, NOT_SENT). */
-export async function deliver(sys: Systems, texts: Texts | null | undefined, nowMs: number, ref: string, to: string, body: string, masked: string, opts: { media?: string[]; key?: string } = {}): Promise<{ text: Text; line: string }> {
+export async function deliver(sys: Systems, texts: Texts | null | undefined, nowMs: number, ref: string, to: string, words: string, masked: string, opts: { media?: string[]; key?: string } = {}): Promise<{ text: Text; line: string }> {
+  const body = labelled(words);
   const media = opts.media !== undefined && opts.media.length > 0 ? { media: opts.media } : {};
   const shown = to === '' ? 'no number' : last4(to);
   if (texts === undefined || texts === null || to === '') {
@@ -531,6 +532,12 @@ export async function deliver(sys: Systems, texts: Texts | null | undefined, now
   const text: Text = { ref, at: iso(nowMs), to, text: body, ...media, status: r.status };
   sys.keep('text', text, nowMs);
   return { text, line: `text to ${shown}: ${r.status}${r.error !== undefined ? ` (${r.error})` : ''}` };
+}
+
+/** A text's words with the shop's label before them (SHOP_TEXTS.label), where it has one. */
+export function labelled(words: string): string {
+  const label: string = SHOP_TEXTS.label;
+  return label === '' ? words : `${label}: ${words}`;
 }
 
 /** A text forwarded to the shop: the shop's line, then the caller's own words as they came, cut to FORWARD_MAX. */
