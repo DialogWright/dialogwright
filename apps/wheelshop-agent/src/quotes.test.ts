@@ -28,7 +28,7 @@ const REQUEST = { name: 'Jordan Lee', vehicle: '2020 BMW 3 Series', wheels: 'one
 const FORMS = { action: '/wheelshop-agent/shop/quote', withdraw: '/wheelshop-agent/shop/withdraw', token: () => 't' };
 /** The label every text the shop sends carries before its words (SHOP_TEXTS.label). */
 const L = 'DialogWright test line: ';
-const QUOTE_TEXT = 'Your quote for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, morning window, dropped off by 8 AM. Reply CONFIRM to book it.';
+const QUOTE_TEXT = 'Your quote for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, morning window, dropped off by 8 AM. Reply CONFIRM to book it, or STOP to opt out.';
 
 const dirs: string[] = [];
 let running: RunningServer | null = null;
@@ -187,7 +187,7 @@ describe('the customer\'s reply', () => {
     // The model was asked the app's typed questions, with the quote and the word it asked for.
     expect(m.asked).toEqual([{ questions: QUOTE_QUESTIONS, about: { quote: QUOTE_TEXT, replyWord: 'CONFIRM' } }]);
     expect(sent.slice(1).map((t) => [t.to, t.body])).toEqual([
-      ['+15555550177', L + "You're booked for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then."],
+      ['+15555550177', L + "You're booked for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then. Reply STOP to opt out."],
       [SHOP, L + 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101).'],
     ]);
     expect(sys.bookings).toMatchObject([{ ref: 'B101', quote: 'Q101', request: 'R101', cars: 'one', vehicles: '2020 BMW 3 Series', day: '2026-11-12', window: 'morning', price: '18000' }]);
@@ -311,7 +311,7 @@ describe('the customer\'s reply', () => {
     await onText(message('CONFIRM'), ctx(sys, texts, model(0.97, 0.02).decide, T0 + HOUR));
     expect(sys.bookings).toHaveLength(1);
     expect(sent.slice(1)).toEqual([
-      { to: '+15555550177', body: L + "You're booked for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then." },
+      { to: '+15555550177', body: L + "You're booked for Thursday, Nov 12, morning window, dropped off by 8 AM. Thanks, see you then. Reply STOP to opt out." },
       { to: SHOP, body: L + 'Booked from quote Q101: Jordan Lee, ...0177, 2020 BMW 3 Series, Thursday, Nov 12, morning, $180 (B101). Customer not texted (limited): call them.' },
     ]);
   });
@@ -374,7 +374,7 @@ describe('a quote withdrawn', () => {
     // With the box ticked, on a new quote, the customer is told in the shop's words.
     await sendQuote(sys, texts, { request: 'R101', version: '1', price: '180', slot: '2026-11-12 morning' }, T0 + 4 * HOUR, TZ);
     expect(await withdrawQuote(sys, texts, { request: 'R101', quote: 'Q102', tell: true }, T0 + 5 * HOUR)).toMatchObject({ ok: true, texted: true });
-    expect(sent.at(-1)).toMatchObject({ to: '+15555550177', body: L + "We've withdrawn your quote for the wheel on your 2020 BMW 3 Series. We'll be in touch." });
+    expect(sent.at(-1)).toMatchObject({ to: '+15555550177', body: L + "We've withdrawn your quote for the wheel on your 2020 BMW 3 Series. We'll be in touch. Reply STOP to opt out." });
   });
 
   it('the card shows a quote that was not texted, and why, with the number to call', async () => {

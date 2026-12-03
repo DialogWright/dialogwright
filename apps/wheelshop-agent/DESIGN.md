@@ -84,12 +84,12 @@ The texts' words (`src/shopTexts.ts`, each a fixed line the code fills). Every t
 
 | Text | To | Default words |
 |---|---|---|
-| `quote` | the customer | Your quote for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it. |
-| `booked` | the customer | You're booked for {day}, {window}. Thanks, see you then. |
+| `quote` | the customer | Your quote for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it, or STOP to opt out. |
+| `booked` | the customer | You're booked for {day}, {window}. Thanks, see you then. Reply STOP to opt out. |
 | `quoteReply` | the shop | Reply from {name}, ...{last4}: (the customer's words) |
 | `quoteBooked` | the shop | Booked from quote {ref}: {name}, ...{last4}, {vehicle}, {day}, {window}, {price} ({booking}). |
 | `customerNotTexted` | the shop, after `quoteBooked` | Customer not texted ({status}): call them. |
-| `quoteWithdrawn` | the customer, only where the shop ticks it | We've withdrawn your quote for the {wheels} on your {vehicle}. We'll be in touch. |
+| `quoteWithdrawn` | the customer, only where the shop ticks it | We've withdrawn your quote for the {wheels} on your {vehicle}. We'll be in touch. Reply STOP to opt out. |
 | `quoteLapsed` | the shop | Quote {ref} for {name}, ...{last4} lapsed with no reply: {day}, {window} is free again. |
 | `quoteFull` | the shop | {name}, ...{last4} replied to book quote {ref}, but {day}, {window} is full now, so call them. They wrote: (the customer's words) |
 | `quoteLate` | the shop | {name}, ...{last4} replied to quote {ref} after it lapsed, so call them. They wrote: (the customer's words) |
