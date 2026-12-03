@@ -101,7 +101,7 @@ describe('send_request', () => {
     expect(sys.requests).toMatchObject([{ ref: 'R101', callerName: 'Dana Example', vehicle: '2019 Honda Civic', wheels: 'one', damage: 'curb rash', diamondCut: 'no', finish: 'the painted finish', day: TUESDAY, window: 'morning', callbackNumber: '5555550111', textOk: 'yes' }]);
     expect(sys.roomIn(TUESDAY, 'morning')).toBe(room - 1);
     expect(provider.sent.map((t) => [t.to, t.body])).toEqual([
-      [RETAIL, L + 'Thanks for your request with Example Wheel Works. Reply to this text with a photo of the damaged wheel and we\'ll send you a price. Reply STOP to opt out.'],
+      [RETAIL, L + 'Thanks for your repair request. Reply to this text with a photo of the damaged wheel and we\'ll send you a price. Reply STOP to opt out.'],
       [SHOP_PHONE, L + 'New request from Dana Example (5555550111): 2019 Honda Civic, curb rash, one wheel. Drop-off: Tuesday, November 17, morning.'],
     ]);
     const gate = c.audit.filter((r) => r.type === 'gate').map((r) => `${String(r.detail.tool)} ${String(r.detail.verdict)}`);

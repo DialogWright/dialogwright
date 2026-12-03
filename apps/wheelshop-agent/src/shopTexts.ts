@@ -7,14 +7,14 @@
  */
 export const SHOP_TEXTS = {
   // Put before every text the shop sends (shop.ts deliver), to the caller and to the shop's phone alike: the demo's
-  // texts go out under its owner's sole-proprietor registration as a development and test line, so each says so
-  // (the carriers' 10DLC review: the brand on file must be who the texts come from; decided 2026-11-30). A real
-  // shop's line sets it to '' (no label) or its own name.
+  // texts go out under its owner's sole-proprietor registration as a development and test line, so each says so,
+  // and the words after it name no other business (the carriers' 10DLC review: the brand on file must be who the
+  // texts come from, code 710; decided 2026-11-30 and 2026-12-03). A real shop's line sets it to its own name.
   label: 'DialogWright test line',
   // To the caller, once the request is confirmed and only with their yes to being texted (the gate's rule on
   // send_photo_request). The first text to a number says how to opt out (assumption: the owner corrects these;
   // Twilio answers STOP itself).
-  photoRequest: 'Thanks for your request with Example Wheel Works. Reply to this text with a photo of the damaged wheel and we\'ll send you a price. Reply STOP to opt out.',
+  photoRequest: 'Thanks for your repair request. Reply to this text with a photo of the damaged wheel and we\'ll send you a price. Reply STOP to opt out.',
   // To the caller, when their photo has come in, only where their request said yes to being texted.
   photoThanks: 'Got it, thanks. We\'ll text you a price soon.',
   // To the shop's phone (SHOP_PHONE): a summary of every request and booking (assumption: the owner corrects these).
@@ -30,12 +30,12 @@ export const SHOP_TEXTS = {
   // Quote and confirm (DESIGN.md "Quote and confirm"): the shop quotes a request from its page, the customer replies
   // to book. Sent only to a request whose caller said yes to texts. {wheels} is "wheel" or "two wheels", {price}
   // "$180", {day} "Tuesday, Nov 10", {window} the window's own words (agent.yaml's label), {word} the reply word.
-  quote: 'Your quote from Example Wheel Works for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it.',
+  quote: 'Your quote for the {wheels} on your {vehicle} is {price}. We can take it {day}, {window}. Reply {word} to book it.',
   // The word the customer replies to book (assumption: the owner corrects these). Not YES, which Twilio takes as an
   // opt-in keyword. Read by the decision model, not matched: "confirm", "yes confirm" or "sounds good, book it" count.
   confirmWord: 'CONFIRM',
   // To the customer, once their reply has booked the window.
-  booked: 'You\'re booked with Example Wheel Works for {day}, {window}. Thanks, see you then.',
+  booked: 'You\'re booked for {day}, {window}. Thanks, see you then.',
   // To the shop's phone: a reply to a quote that does not book it, the customer's words after a colon; the hold stays.
   quoteReply: 'Reply from {name}, ...{last4}',
   // To the shop's phone: a reply that booked the window ({window} the window's name, {booking} its reference).
@@ -49,5 +49,5 @@ export const SHOP_TEXTS = {
   quoteLate: '{name}, ...{last4} replied to quote {ref} after it lapsed, so call them. They wrote',
   quoteFull: '{name}, ...{last4} replied to book quote {ref}, but {day}, {window} is full now, so call them. They wrote',
   // To the customer, only where the shop ticks "text them" as it withdraws a quote from its page (by default it does not).
-  quoteWithdrawn: 'Example Wheel Works has withdrawn your quote for the {wheels} on your {vehicle}. We\'ll be in touch.',
+  quoteWithdrawn: 'We\'ve withdrawn your quote for the {wheels} on your {vehicle}. We\'ll be in touch.',
 } as const;
