@@ -19,7 +19,9 @@ export const SHOP_TEXTS = {
   // To the caller, when their photo has come in, only where their request said yes to being texted.
   photoThanks: 'Got it, thanks. We\'ll text you a price soon. Reply STOP to opt out.',
   // To the shop's phone (SHOP_PHONE): a summary of every request and booking (assumption: the owner corrects these).
-  summary: 'New {kind} from {who} ({callbackNumber}): {details}. Drop-off: {day}, {window}.',
+  // No text carries a whole phone number: {number} is the caller's last four, and the whole number is on the shop
+  // page, where a caller's details live (decided 2026-12-03).
+  summary: 'New {kind} from {who} ({number}): {details}. Drop-off: {day}, {window}.',
   // To the shop's phone, with the caller's photos attached.
   photoForward: 'Photo from {name}, ...{last4}, for their {vehicle} request.',
   // To the shop's phone: a text with no photo from a caller with a request on file.
@@ -27,7 +29,7 @@ export const SHOP_TEXTS = {
   // To the shop's phone: a text from a number with no request on file, photos attached.
   unknownForward: 'Text from ...{last4} (no request on file).',
   // To the shop's phone: a callback note.
-  callbackNote: 'Call back {name} at {number} about {about} (callback note {ref}).',
+  callbackNote: 'Call back {name} ({number}) about {about} (callback note {ref}). Their number is on the shop page.',
   // Quote and confirm (DESIGN.md "Quote and confirm"): the shop quotes a request from its page, the customer replies
   // to book. Sent only to a request whose caller said yes to texts. {wheels} is "wheel" or "two wheels", {price}
   // "$180", {day} "Tuesday, Nov 10", {window} the window's own words (agent.yaml's label), {word} the reply word.

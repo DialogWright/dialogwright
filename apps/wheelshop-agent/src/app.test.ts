@@ -102,7 +102,7 @@ describe('send_request', () => {
     expect(sys.roomIn(TUESDAY, 'morning')).toBe(room - 1);
     expect(provider.sent.map((t) => [t.to, t.body])).toEqual([
       [RETAIL, L + 'Thanks for your repair request. Reply to this text with a photo of the damaged wheel and we\'ll send you a price. Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.'],
-      [SHOP_PHONE, L + 'New request from Dana Example (5555550111): 2019 Honda Civic, curb rash, one wheel. Drop-off: Tuesday, November 17, morning.'],
+      [SHOP_PHONE, L + 'New request from Dana Example (...0111): 2019 Honda Civic, curb rash, one wheel. Drop-off: Tuesday, November 17, morning.'],
     ]);
     const gate = c.audit.filter((r) => r.type === 'gate').map((r) => `${String(r.detail.tool)} ${String(r.detail.verdict)}`);
     expect(gate).toEqual(['check_availability ALLOW', 'send_request BLOCK', 'send_request ALLOW', 'send_photo_request ALLOW', 'notify_shop_request ALLOW']);
@@ -126,7 +126,7 @@ describe('send_request', () => {
     await c.say('yes');
     expect(sys.requests).toMatchObject([{ ref: 'R101', notes: "can't send a photo, call instead" }]);
     expect(provider.sent.map((t) => [t.to, t.body])).toEqual([
-      [SHOP_PHONE, L + "New request from Dana Example (5555550111): 2019 Honda Civic, curb rash, one wheel; note: can't send a photo, call instead. Drop-off: Tuesday, November 17, morning."],
+      [SHOP_PHONE, L + "New request from Dana Example (...0111): 2019 Honda Civic, curb rash, one wheel; note: can't send a photo, call instead. Drop-off: Tuesday, November 17, morning."],
     ]);
   });
 
@@ -148,7 +148,7 @@ describe('send_request', () => {
       expect(readBack).not.toContain('diamond cut');
       await c.say('yes');
       expect(sys.requests).toMatchObject([{ ref: 'R101', finish, diamondCut }]);
-      expect(provider.sent.map((t) => t.body)).toEqual([`${L}New request from Dana Example (5555550111): 2019 Honda Civic, curb rash, one wheel${summary}. Drop-off: Tuesday, November 17, morning.`]);
+      expect(provider.sent.map((t) => t.body)).toEqual([`${L}New request from Dana Example (...0111): 2019 Honda Civic, curb rash, one wheel${summary}. Drop-off: Tuesday, November 17, morning.`]);
     }
   });
 
@@ -272,7 +272,7 @@ describe('book_dealer', () => {
     expect(await c.say('yes')).toEqual(['You are booked in.']);
     expect(sys.bookings).toMatchObject([{ ref: 'B101', account: 'Rivergate Motors', cars: 'three', vehicles: VEHICLES, day: THURSDAY, window: 'morning' }]);
     expect(sys.roomIn(THURSDAY, 'morning')).toBe(0);
-    expect(provider.sent.map((t) => [t.to, t.body])).toEqual([[SHOP_PHONE, `${L}New booking from Rivergate Motors (5555550142): three cars, ${VEHICLES}. Drop-off: Thursday, November 12, morning.`]]);
+    expect(provider.sent.map((t) => [t.to, t.body])).toEqual([[SHOP_PHONE, `${L}New booking from Rivergate Motors (...0142): three cars, ${VEHICLES}. Drop-off: Thursday, November 12, morning.`]]);
   });
 
   it('never offers the dealership tools to a caller on no account: a book_dealer it calls is refused, with no gate row and no read-back', async () => {
@@ -329,7 +329,7 @@ describe('leave_callback', () => {
     expect(await c.say('I would rather talk to a person')).toEqual(['We\'ll have someone from the shop call Avery Sample back on the number you\'re calling from, ending in 0114 about a wheel left last week. Is that right?']);
     await c.say('yes');
     expect(sys.callbacks).toMatchObject([{ ref: 'C101', name: 'Avery Sample', callbackNumber: '5555550114', about: 'a wheel left last week' }]);
-    expect(provider.sent.map((t) => [t.to, t.body])).toEqual([[SHOP_PHONE, L + 'Call back Avery Sample at 5555550114 about a wheel left last week (callback note C101).']]);
+    expect(provider.sent.map((t) => [t.to, t.body])).toEqual([[SHOP_PHONE, L + 'Call back Avery Sample (...0114) about a wheel left last week (callback note C101). Their number is on the shop page.']]);
   });
 });
 

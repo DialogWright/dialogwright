@@ -106,7 +106,7 @@ export function shopTools(sys: Systems): Record<string, ConverseToolImpl> {
       const vars = { kind: 'request', who: p.name ?? '', details: requestDetails(p), day: dayWords(day), window };
       const number = tenDigits(p.callbackNumber ?? '');
       return (await onceAsync(sys, ctx.key, 'N', sys.texts.length, nowMs, (ref) =>
-        sendText(sys, ctx.texts, nowMs, ref, ctx.env(SHOP_PHONE) ?? '', ownerSummary({ ...vars, callbackNumber: number }), ownerSummary({ ...vars, callbackNumber: last4(number) }), { key: ctx.key }))).summary;
+        sendText(sys, ctx.texts, nowMs, ref, ctx.env(SHOP_PHONE) ?? '', ownerSummary({ ...vars, number: last4(number) }), ownerSummary({ ...vars, number: last4(number) }), { key: ctx.key }))).summary;
     },
 
     // The account is one recognise_caller returned (the runtime holds the slot param to it before the read-back).
@@ -124,8 +124,8 @@ export function shopTools(sys: Systems): Record<string, ConverseToolImpl> {
       const nowMs = sys.now();
       const { day, window } = slotParts(p.slot ?? '');
       const account = sys.accountOf(p.account ?? '');
-      // The account's own number is the business's record, not a caller's: in the summary whole.
-      const summary = ownerSummary({ kind: 'booking', who: account.name, callbackNumber: account.number, details: `${p.cars ?? ''} cars${(p.vehicles ?? '') === '' ? '' : `, ${p.vehicles ?? ''}`}`, day: dayWords(day), window });
+      // No text carries a whole number (SHOP_TEXTS.summary): the account's by its last four, as a caller's is.
+      const summary = ownerSummary({ kind: 'booking', who: account.name, number: last4(account.number), details: `${p.cars ?? ''} cars${(p.vehicles ?? '') === '' ? '' : `, ${p.vehicles ?? ''}`}`, day: dayWords(day), window });
       return (await onceAsync(sys, ctx.key, 'N', sys.texts.length, nowMs, (ref) => sendText(sys, ctx.texts, nowMs, ref, ctx.env(SHOP_PHONE) ?? '', summary, summary, { key: ctx.key }))).summary;
     },
 
@@ -135,7 +135,7 @@ export function shopTools(sys: Systems): Record<string, ConverseToolImpl> {
       return (await onceAsync(sys, ctx.key, 'C', sys.callbacks.length, nowMs, async (ref) => {
         sys.keep('callback', { ref, at: iso(nowMs), name: p.name ?? '', callbackNumber: number, about: p.about ?? '', ...((p.notes ?? '') === '' ? {} : { notes: p.notes! }) }, nowMs);
         const vars = { name: p.name ?? '', about: (p.notes ?? '') === '' ? p.about ?? '' : `${p.about ?? ''} (note: ${p.notes})`, ref };
-        await sendText(sys, ctx.texts, nowMs, ref, ctx.env(SHOP_PHONE) ?? '', textLine('callbackNote', { ...vars, number }), textLine('callbackNote', { ...vars, number: last4(number) }), { key: ctx.key });
+        await sendText(sys, ctx.texts, nowMs, ref, ctx.env(SHOP_PHONE) ?? '', textLine('callbackNote', { ...vars, number: last4(number) }), textLine('callbackNote', { ...vars, number: last4(number) }), { key: ctx.key });
         return `callback note ${ref} for ${last4(number)}`;
       })).summary;
     },
