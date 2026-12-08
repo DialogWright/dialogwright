@@ -111,6 +111,25 @@ describe('HTML', () => {
     const doc = extractHtml('<main><div>Loose text <b>bold</b><p>Para.</p>tail</div><pre>line one\n  line two</pre></main>');
     expect(doc.sections).toEqual([{ id: 'text', text: 'Loose text bold\n\nPara.\n\ntail\n\nline one\nline two' }]);
   });
+
+  const PARAS = [
+    'We repair and service home heating systems across the county, with same-week visits for most jobs.',
+    'Every visit starts with a free inspection, and we quote the work in writing before we begin anything.',
+    'Our technicians are insured and carry the parts for the most common repairs on the truck.',
+    'Seasonal tune-ups are offered from September to November, and booking early gets the best choice of days.',
+  ];
+
+  it('does not take a header section marked role="main" when a later block holds the page\'s content', () => {
+    const doc = extractHtml(`<html><body><section role="main"><h1>Heating Service</h1><a href="tel:+15555550123">555-0123</a></section><div class="content">${PARAS.map((p) => `<p>${p}</p>`).join('')}</div></body></html>`);
+    const text = doc.sections.map((s) => s.text).join('\n');
+    for (const p of PARAS) expect(text).toContain(p);
+  });
+
+  it('takes the one of several main elements that holds the most text', () => {
+    const doc = extractHtml(`<body><section role="main"><h1>Heating Service</h1><p>Call 555-0123.</p></section><main>${PARAS.map((p) => `<p>${p}</p>`).join('')}</main></body>`);
+    expect(doc.from).toBe('main');
+    expect(doc.sections.map((s) => s.text).join('\n')).toContain(PARAS[3]);
+  });
 });
 
 describe('Markdown and text', () => {

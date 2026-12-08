@@ -7,7 +7,10 @@ import { cleanLines, cleanText, sectionsOf, type Block, type ExtractedDocument }
  * is found in this order:
  *
  * 1. a `<main>` (or `role="main"`) element, or the page's one `<article>`: the page says what its
- *    content is, so all of it is kept, headings and all;
+ *    content is, so all of it is kept, headings and all. Where several elements are marked (some site
+ *    builders put `role="main"` on a header section), the one with the most text is taken; and a
+ *    marked element holding under a fifth of the body's text, when the body has at least 200
+ *    characters of it, is not believed (the page marked the wrong thing) and the next step decides;
  * 2. otherwise Mozilla's Readability (the reader view's extractor) picks the content;
  * 3. otherwise the whole `<body>`.
  *
@@ -133,10 +136,32 @@ function stripNoise(root: El, unmarked: boolean): void {
 /** How the content was found (for tests and the report). */
 export type ContentFrom = 'main' | 'article' | 'readability' | 'body';
 
+/** A marked element holding less than this share of the body's text is not believed to be the page's content. */
+const MAIN_MIN_SHARE = 0.2;
+/** The body's text must reach this many characters before a marked element can be disbelieved. */
+const MAIN_MIN_BODY_CHARS = 200;
+
+/** The `<main>` or `role="main"` element with the most text, unless it holds almost none of the page's. */
+function markedMain(doc: HtmlDocument): El | undefined {
+  const textOf = (el: El): number => cleanText(el.textContent ?? '').length;
+  let best: El | undefined;
+  let bestLength = -1;
+  for (const el of doc.querySelectorAll('main, [role="main"]')) {
+    const length = textOf(el as El);
+    if (length > bestLength) {
+      best = el as El;
+      bestLength = length;
+    }
+  }
+  if (!best) return undefined;
+  const bodyLength = textOf(doc.body);
+  return bodyLength >= MAIN_MIN_BODY_CHARS && bestLength < bodyLength * MAIN_MIN_SHARE ? undefined : best;
+}
+
 /** The element holding a page's main content, and how it was found. */
 function contentOf(doc: HtmlDocument): { root: El; from: ContentFrom } {
-  const main = doc.querySelector('main, [role="main"]');
-  if (main) return { root: main as El, from: 'main' };
+  const main = markedMain(doc);
+  if (main) return { root: main, from: 'main' };
   const articles = doc.querySelectorAll('article');
   if (articles.length === 1) return { root: articles[0] as El, from: 'article' };
   try {
