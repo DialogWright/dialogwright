@@ -124,6 +124,24 @@ function edited(edit: (text: string) => string): ReturnType<typeof converseFixtu
   return { ...app, business: value };
 }
 
+describe('the pages of an agent app that records an answer about texts (record_text_consent, decided 2026-12-07)', () => {
+  const { app } = converseFixture();
+  const SAY = 'Message and data rates may apply. Reply STOP to stop.';
+  const on = edited((t) => `${t}texts:\n  consent:\n    record: on\n    say: { en: "${SAY}" }\n`);
+
+  it('the card lists it with the runtime\'s own actions, its say line word for word; the matrix and the map have it; off, none of them do', () => {
+    const card = conversePolicyCardText(on);
+    expect(card).toContain('- `record_text_consent` is the runtime\'s own action (`texts.consent.record`: on)');
+    expect(card).toContain('`number` (a phone: `caller` is the number calling), recorded by its last four');
+    expect(card).toContain(`kept in the record: "${SAY}"`);
+    expect(conversePolicyMatrixText(on)).toContain('record_text_consent · level 0 · no rules\n  every caller  ALLOW');
+    expect(converseAppMapText(on)).toContain('a_record_text_consent');
+    expect(conversePolicyCardText(app)).not.toContain('record_text_consent');
+    expect(conversePolicyMatrixText(app)).not.toContain('record_text_consent');
+    expect(converseAppMapText(app)).not.toContain('record_text_consent');
+  });
+});
+
 describe('an edit to agent.yaml changes the pages', () => {
   const { app } = converseFixture();
   const rule = (r: string) => (t: string): string => t.replace('    audit: { name: length, phone: last4 }', `    rules:\n${r}\n    audit: { name: length, phone: last4 }`);

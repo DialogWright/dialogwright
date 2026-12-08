@@ -16,6 +16,7 @@ import type { ConverseCallEntry } from '../sessions';
 import type { PlaybackEvent } from './provider';
 import type { VoiceIo } from './io';
 import { converseVoiceRuntime } from './converseRuntime';
+import { memoryConsentStore, type ConsentStore } from '../../texts/consent';
 
 /**
  * The converse voice runtime over a fake io (server/voice/converseRuntime.ts): what it sends the carrier, the
@@ -132,7 +133,7 @@ function fakeIo(entry: ConverseCallEntry) {
   return { io, sent, records, saves, published, kept, finished: () => finished };
 }
 
-function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness }) {
+function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore }) {
   const { app, calendar, booked } = converseFixture();
   const rows: AuditDraft[] = [];
   const audit: AuditSink = {
@@ -168,8 +169,8 @@ function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?
   const rt = converseVoiceRuntime({
     apps: new Map([[app.id, served]]),
     converseDeps: (a) => ({
-      business: o.business?.(a.business) ?? a.business, model: o.model, jev, policy: policyOf(a.business), audit, tools: withBefore(a.tools, o.before ?? {}), texts: null,
-      now: () => new Date(), trace: () => {}, jevTimeoutMs: 1000,
+      business: o.business?.(a.business) ?? a.business, model: o.model, jev, policy: policyOf(o.business?.(a.business) ?? a.business), audit, tools: withBefore(a.tools, o.before ?? {}), texts: null,
+      now: () => new Date(), trace: () => {}, jevTimeoutMs: 1000, ...(o.consentStore !== undefined ? { consentStore: o.consentStore } : {}),
     }),
     now: () => Date.now(),
     ...(o.hooks ?? {}),
@@ -277,6 +278,34 @@ describe('the converse voice runtime: cut-ins', () => {
     await turn;
     expect(model.signals[0]!.aborted).toBe(true);
     expect(h.traces.at(-1)!.interrupted).toBe(true);
+  });
+});
+
+describe('the converse voice runtime: what a consent record keeps as asked (record_text_consent, decided 2026-12-07)', () => {
+  const ASK = 'Would you like a text when your visit is booked?';
+  const consentOn = (b: AgentBusiness): AgentBusiness => ({ ...b, texts: { consent: { record: 'on' } } });
+  const recorded = [text('Great.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')];
+
+  it('on Telnyx, the line\'s last reply as the carrier reported it played, marked reported', async () => {
+    const store = memoryConsentStore();
+    const h = harness({ model: gatedModel([[text(ASK), done()], recorded]), provider: 'telnyx', business: consentOn, consentStore: store });
+    await h.rt.open(h.entry, { callerNumber: '+15555550123', provider: 'telnyx' }, h.io);
+    await h.prompt('I want to book a visit.');
+    h.event({ kind: 'playback', state: 'started' });
+    h.event({ kind: 'playback', state: 'finished', text: 'Would you like a text' });
+    h.event({ kind: 'caller', speaking: true });
+    await h.prompt('Yes please.');
+    expect(store.history(h.entry.session.appId, '+15555550123')[0]).toMatchObject({ asked: 'Would you like a text', answered: 'Yes please.', source: 'voice', evidence: expect.objectContaining({ heardReported: true }) });
+  });
+
+  it('on Twilio with no interrupt, the whole reply as sent, marked not reported', async () => {
+    const store = memoryConsentStore();
+    const h = harness({ model: gatedModel([[text(ASK), done()], recorded]), business: consentOn, consentStore: store });
+    await h.rt.open(h.entry, { callerNumber: '+15555550123', provider: 'twilio' }, h.io);
+    await h.prompt('I want to book a visit.');
+    await h.settle(10_000);
+    await h.prompt('Yes please.');
+    expect(store.history(h.entry.session.appId, '+15555550123')[0]).toMatchObject({ asked: ASK, evidence: expect.objectContaining({ heardReported: false }) });
   });
 });
 

@@ -356,3 +356,21 @@ Only the agent model knows when what it had to answer from did not answer the ca
 gaps:
   audit: { question: keep }
 ```
+
+## 18.17 A caller's answer about texts, kept as proof
+
+A carrier's review of a line that texts asks to see each number's consent: when it agreed, and to what words. On a call or a chat, the line can keep that proof (decided 2026-12-07; [the design](../designs/2026-12-07-text-consent.md)).
+
+- **The record.** `record_text_consent` is the runtime's own action, offered where agent.yaml's `texts.consent.record` is `on` and the app has a consent store (`TEXT_CONSENT` set to `record` or `required`, with `TEXT_CONSENT_DIR`: [13.17](13-channels.md#1317-texts-sending-and-receiving)), on every turn with the caller's words, on a call and in a chat, at the root and in every journey. With `TEXT_CONSENT` off it is not offered, whatever agent.yaml says: the server's start and `pnpm diagnose` say so. On a silence turn (no words of the caller's) it is not offered, and one called there is refused as not offered. The agent model calls it when the caller has just answered whether the business may text them, with `answer` (`yes` or `no`) and `number` (`caller` for the number calling, or the number the caller gave). It is a lookup through the gate with no rules, never read back: it records the caller's own words.
+- **The words are the runtime's.** What the record keeps as asked is the line's last reply before the caller's words, as the caller heard it: on a call, what the carrier reported played (Telnyx's playback events, Twilio's report of an interrupt), else the whole reply as sent, which the record marks (`heardReported`), and nothing where the caller began speaking before the reply did; in a chat, the reply as shown. What it keeps as answered is the caller's words of the turn as recognised. The decision model is sent those two and asked whether the caller agreed to be texted. The record is `granted` only where the agent model's `answer` is yes and that reading is 0.7 or above; anything else is `declined`, a reading that fails or is late included (the record says why), and `declined` counts as no consent. The evidence holds the call's id, the turn, the model's answer and the reading.
+- **The disclosure.** `texts.consent.say`, where given, is said word for word after a granted record, in the same reply, after the agent model's own words of that round, and kept in the record (`said`): so the caller hears the rates notice and how to stop from a fixed line, whatever the model asked.
+- **What is recorded where.** The consent store keeps the record whole, in its hash chain (`pnpm consent:show <number>`). The audit keeps the gate's row (the number by its last four), the result and a `consent` row (the record's id, the number by its last four, the status, the source), as a STOP texted in or the opt-in page does; the trace keeps `textConsents` (the id, the status, the number by its last four), never the words. A store that cannot keep it keeps nothing: the agent model is told the answer could not be recorded, nothing is said of it, and the `consent` row is marked failed; with `TEXT_CONSENT=required` the sender then finds no consent for the number, the safe side.
+- **A round of records.** Written beside a reply with no other call (or with `unanswered_question` only), it is a notes-only round, as 18.16 says: the decision model reads whether the words only say the line will check, at `gaps.askAgainAt`.
+
+```yaml
+# agent.yaml
+texts:
+  consent:
+    record: on
+    say: { en: "Message and data rates may apply. Reply STOP to stop, HELP for help." }
+```

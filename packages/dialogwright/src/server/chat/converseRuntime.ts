@@ -5,6 +5,7 @@ import type { ConverseModel } from '../../converse/model/types';
 import { accountOf } from '../../converse/sources/accounts';
 import { converseTexts } from '../../converse/sources/texts';
 import { newConverseState, type ConverseState, type JourneyState } from '../../converse/state';
+import type { ConsentStore } from '../../texts/consent';
 import { ConverseTurnError, converseTurn, lineSaid, type ConverseDeps, type Input, type Out } from '../../converse/turn';
 import { lineOn } from '../../converse/business/schema';
 import { E164 } from '../../core/numberLocales';
@@ -59,6 +60,8 @@ export interface ConverseChatDeps {
   audit: AuditSink;
   /** The app's text sender (TEXT_FROM), or null. */
   texts: TurnTexts | null;
+  /** The app's consent store (TEXT_CONSENT), where record_text_consent keeps a caller's answer about texts; absent, TEXT_CONSENT is off. */
+  consentStore?: ConsentStore;
   /** The app's settings by name, as its actions' code reads them (ctx.env): on a host its own file over the server's. */
   env?: (name: string) => string | undefined;
   now: () => number;
@@ -220,6 +223,7 @@ export function converseChatRuntime(deps: ConverseChatDeps): ChatRuntime {
     trace: (r) => c.trace.write(r),
     jevTimeoutMs: deps.jevTimeoutMs,
     ...(deps.env !== undefined ? { env: deps.env } : {}),
+    ...(deps.consentStore !== undefined ? { consentStore: deps.consentStore } : {}),
   });
 
   /** One turn: its words sent, the chat ended where the turn ended it, else saved. Whether it ended. */

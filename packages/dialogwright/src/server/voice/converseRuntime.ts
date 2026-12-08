@@ -431,7 +431,8 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
     // Where the carrier reports its playback, the caller spoke before the reply unless it reported the reply begun first.
     const spokeBefore = first === undefined || (l.reports ? !r.began : l.speechAt !== null && l.speechAt < first);
     const text = r.interrupted ?? (l.reports ? r.played : estimatedHeard(r, l.speechAt ?? atMs));
-    return { cutIn: r.cutIn, text, spokeBefore };
+    // The carrier's own account of what played (Twilio's interrupt, Telnyx's playback reports), not the channel's estimate: a consent record says which.
+    return { cutIn: r.cutIn, text, spokeBefore, reported: r.interrupted !== null || l.reports };
   };
 
   /**

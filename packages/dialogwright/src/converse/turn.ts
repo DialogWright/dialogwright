@@ -9,7 +9,10 @@ import type { Texts } from '../texts/types';
 import { scrubberOfValues } from '../audit/recording';
 import { speakableOn } from './speakable';
 import { checkArgs, idempotencyKey } from './actions';
-import { END_CALL, lineOn, LOOK_UP, UNANSWERED_QUESTION, TRANSFER_CALL, TRANSFER_LINE, type ActionSpec, type AgentBusiness } from './business/schema';
+import { END_CALL, lineOn, LOOK_UP, RECORD_TEXT_CONSENT, UNANSWERED_QUESTION, TRANSFER_CALL, TRANSFER_LINE, type ActionSpec, type AgentBusiness } from './business/schema';
+import { AGREES_TO_TEXTS, CONSENT_ANSWER_PARAM, CONSENT_NOT_KEPT, CONSENT_NUMBER_PARAM, consentAsked, consentDraftOf, consentResult, consentStatus, textConsentOn, textConsentSpec, type ConsentAsked, type ConsentTraceRecord } from './consent';
+import { consentNumber, type ConsentStore } from '../texts/consent';
+import { numberRecorded } from '../texts/record';
 import { askAgainAt, GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, ONLY_CHECKING, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
 import { lookUp, lookUpOffered, lookUpSpec, QUESTION_PARAM, type ConverseKnowledge, type LookUpRecord } from './knowledge';
 import { CHECK_NOTE_MARK, checkNote, claimsState, neutralised, readClaims, type ClaimsReading } from './claims';
@@ -137,6 +140,11 @@ export interface ConverseDeps {
   /** The app's knowledge base (ConverseApp.knowledge), looked up with the runtime's look_up; absent, the app has none. */
   knowledge?: ConverseKnowledge;
   /**
+   * The app's consent store (TEXT_CONSENT record or required), where the runtime's record_text_consent keeps a caller's answer
+   * about texts (converse/consent.ts); absent (TEXT_CONSENT off), it is not offered, whatever agent.yaml says.
+   */
+  consentStore?: ConsentStore;
+  /**
    * Told, right after a reply is read by the check after speaking, exactly what the decision model was sent
    * (the state of claimsState) and what it read, with the turn's index as the trace records it. Absent on a
    * deployment: the evaluation sets it to keep each reply's check input (eval --claims-cases). A hook that
@@ -194,6 +202,8 @@ export interface Heard {
   text: string | null;
   /** The caller began speaking before the last reply began to play. */
   spokeBefore: boolean;
+  /** `text` is the carrier's report of what played (Twilio's interrupt, Telnyx's playback events), not the channel's estimate. Absent: not known to be. */
+  reported?: boolean;
 }
 
 /**
@@ -345,6 +355,12 @@ interface Turn {
   gapNotes?: GapNoteRecord[];
   /** The decision model's reading after a notes-only round (ONLY_CHECKING), as the trace records it; absent where none was asked. */
   notesReading?: NotesReading;
+  /** The line's last reply before the caller's words of this turn, as they heard it (consent.ts consentAsked): what a consent record keeps as asked. */
+  asked?: ConsentAsked;
+  /** Each answer about texts recorded this turn (record_text_consent), as the trace records it. */
+  textConsents?: ConsentTraceRecord[];
+  /** The say line (texts.consent.say) owed after a granted record, said after the round's own words (oweConsentLine). */
+  consentSay?: string;
 }
 
 /**
@@ -386,6 +402,15 @@ const lookUpNow = (t: Turn): boolean => lookUpOffered(t.deps.business, t.deps.kn
  * whose words are no question the business could not answer (it is answered with guidance; decided 2026-11-27).
  */
 const unansweredQuestionNow = (t: Turn): boolean => unansweredQuestionOffered(t.deps.business) && t.unclear === undefined;
+
+/**
+ * Whether the turn offers the runtime's record_text_consent (consent.ts): where agent.yaml has it on, the app has a consent
+ * store (TEXT_CONSENT), and the turn has the caller's words, which it records (never on a silence; decided 2026-12-07).
+ */
+const textConsentNow = (t: Turn): boolean => textConsentOn(t.deps.business) && t.deps.consentStore !== undefined && (t.said ?? '').trim() !== '';
+
+/** Whether a call is one of the runtime's records that say nothing and change nothing (unanswered_question, record_text_consent): a round of them alone, with words, is a notes-only round. */
+const isNote = (name: string): boolean => name === UNANSWERED_QUESTION || name === RECORD_TEXT_CONSENT;
 
 /** Whether the turn has been stopped from outside: what it has not said is never said, and no model round starts. */
 const cut = (t: Turn): boolean => t.signal?.aborted === true;
@@ -434,9 +459,10 @@ class Speaker {
   /**
    * The last piece of a round whose only calls were notes (endRound's `owe`), not yet said: the model is asked once more,
    * and whether it is the reply's final piece is known only from that answer. Said before anything else is said, or as
-   * soon as the answer brings text or a call (not final); said final where the answer is empty (pay).
+   * soon as the answer brings text or a call (not final); said final where the answer is empty (pay). A fixed line owed
+   * after the round's words (oweLine: the say line after a consent recorded granted) follows it, in order.
    */
-  private owed: string | null = null;
+  private owed: string[] = [];
   constructor(private readonly t: Turn) {}
 
   /**
@@ -526,7 +552,7 @@ class Speaker {
     if (rest.trim() !== '' && owe && !cut(this.t)) {
       // Owed, not yet said (pay): what the round wrote is the line's, its last piece said once the next answer begins.
       // The reply's words are ready, so the bridge is not said for the wait.
-      this.owed = rest;
+      this.owed.push(rest);
       saidRest = this.pieceOf(rest);
       clearBridge(this.t);
     } else if (rest.trim() !== '') saidRest = this.say(rest, final);
@@ -536,12 +562,19 @@ class Speaker {
     return all;
   }
 
-  /** The piece owed (endRound's `owe`) is said now, `final` where nothing follows it; nothing where none is owed. */
+  /** The pieces owed (endRound's `owe`, oweLine) are said now, in order, the last `final` where nothing follows it; nothing where none is owed. */
   pay(final: boolean): void {
     const owed = this.owed;
-    if (owed === null) return;
-    this.owed = null;
-    this.sayNow(owed, final);
+    if (owed.length === 0) return;
+    this.owed = [];
+    owed.forEach((piece, i) => this.sayNow(piece, final && i === owed.length - 1));
+  }
+
+  /** A fixed line owed after what is owed already: said by the next pay (before anything else is said), kept in the replies now. */
+  oweLine(text: string): void {
+    if (cut(this.t)) return;
+    this.owed.push(text);
+    this.t.replies.push(this.pieceOf(text));
   }
 
   /** The round failed: what was not yet said is dropped (kept sentences too, the hold kept); what was said is returned. */
@@ -708,6 +741,11 @@ async function runCalls(t: Turn, calls: Extract<ModelEvent, { type: 'tool_call' 
       // Before every other rule: a note says nothing and changes nothing, so it is recorded on a turn the caller cut into,
       // while the call is ending, and while a read-back waits for its answer alike.
       await runUnansweredQuestion(t, c, results);
+      continue;
+    }
+    if (c.name === RECORD_TEXT_CONSENT) {
+      // As a note: it records what the caller said this turn, said and done whatever else the round holds.
+      await runRecordTextConsent(t, c, results);
       continue;
     }
     const spec = Object.hasOwn(b.actions, c.name) ? b.actions[c.name] : undefined;
@@ -952,6 +990,89 @@ async function runUnansweredQuestion(t: Turn, c: Extract<ModelEvent, { type: 'to
 }
 
 /**
+ * The runtime's record of the caller's answer about texts (consent.ts, decided 2026-12-07): offered where textConsentNow says,
+ * else refused as an action the turn did not offer is, counted toward no refusal; its params checked (`number` a phone,
+ * `caller` the number calling, then as consentNumber reads it); put to the gate as a lookup (audited with `answer` as it is
+ * and the number by its last four); then the decision model reads the caller's words of the turn against the line's last
+ * reply as they heard it (Turn.asked), and the record is kept in the consent store, granted only where the model's yes and
+ * the reading agree. Audited as a `consent` row (its id, the number by its last four), traced (Turn.textConsents), and the
+ * model told one short fact. After a granted record the say line (texts.consent.say) is owed, said after the round's own
+ * words (oweConsentLine). A store that throws: nothing kept, the model told so, the audit row marked failed, nothing said.
+ */
+async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'tool_call' }>, results: ModelContent[]): Promise<void> {
+  const b = t.deps.business;
+  const spec = textConsentSpec();
+  const error = (content: string): void => void results.push({ type: 'tool_result', id: c.id, content, isError: true });
+  const store = t.deps.consentStore;
+  if (store === undefined || !textConsentNow(t)) {
+    const why = !textConsentOn(b) || store === undefined
+      ? `Not run: "${RECORD_TEXT_CONSENT}" is not available on this line.`
+      : `Not run: "${RECORD_TEXT_CONSENT}" records an answer the caller has just given, and they have said nothing on this turn.`;
+    await record(t, { type: 'converse_refused', detail: { action: RECORD_TEXT_CONSENT, reason: 'not-offered', ...(t.st.journey !== undefined ? { journey: t.st.journey.active ?? 'root' } : {}) } });
+    traceTool(t, spec, RECORD_TEXT_CONSENT, c.args, 'refused', why);
+    return error(why);
+  }
+  const checked = checkArgs(spec, c.args, t.st.seen, t.todayIso, t.st.caller.number);
+  if (!checked.ok) {
+    traceTool(t, spec, RECORD_TEXT_CONSENT, c.args, 'invalid', checked.reason);
+    return error(checked.reason);
+  }
+  const number = consentNumber(checked.params[CONSENT_NUMBER_PARAM] ?? '');
+  if (number === null) {
+    const why = `${CONSENT_NUMBER_PARAM} must be a phone number with its area code, or "caller" for the number the caller is calling from`;
+    traceTool(t, spec, RECORD_TEXT_CONSENT, checked.params, 'invalid', why);
+    return error(why);
+  }
+  const call: ToolCall = { tool: RECORD_TEXT_CONSENT, params: { ...checked.params, [CONSENT_NUMBER_PARAM]: number } };
+  const d = await gate(t, spec, call, null);
+  if (d.verdict !== 'ALLOW') {
+    const why = gateReason(d, spec, call, []);
+    traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'refused', why);
+    return error(refused(t, RECORD_TEXT_CONSENT, why));
+  }
+  const modelAnswer = call.params[CONSENT_ANSWER_PARAM] ?? '';
+  const asked = t.asked ?? { text: '' };
+  const answered = t.said ?? '';
+  const read = await askWithinWhy(t.deps.jev, { asked: asked.text, answered }, AGREES_TO_TEXTS, t.deps.jevTimeoutMs);
+  const reading = probabilityOf(read.answers?.agreesToTexts);
+  const status = consentStatus(modelAnswer, reading);
+  const sayLine = b.texts?.consent?.say;
+  // Said only where it can still be: a turn the caller has cut into says nothing more.
+  const said = status === 'granted' && sayLine !== undefined && !cut(t) ? lineFor(t, sayLine) : undefined;
+  const draft = consentDraftOf({
+    app: t.st.appId, number, channel: t.st.channel, asked, answered,
+    read: { callId: t.st.callId, turn: t.st.turnIndex, modelAnswer, reading, ...(read.answers === null ? { why: read.why } : {}), ...(said !== undefined ? { said } : {}) },
+  });
+  const shown = numberRecorded(number);
+  try {
+    const kept = store.append(draft, t.deps.now().getTime());
+    const content = consentResult(status, modelAnswer, said);
+    await record(t, { type: 'tool_result', detail: { tool: RECORD_TEXT_CONSENT, ok: true, summary: content } });
+    await record(t, { type: 'consent', detail: { id: kept.id, number: shown, status: kept.status, source: kept.source } });
+    traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'ran');
+    (t.textConsents ??= []).push({ id: kept.id, status, number: shown });
+    if (said !== undefined) t.consentSay = said;
+    results.push({ type: 'tool_result', id: c.id, content });
+  } catch {
+    // Nothing kept, so the number has no consent on record (the sender's rule then refuses a text to it): the safe side.
+    // The store's words are not recorded: they may hold the number whole.
+    await record(t, { type: 'tool_result', detail: { tool: RECORD_TEXT_CONSENT, ok: false, summary: CONSENT_NOT_KEPT } });
+    await record(t, { type: 'consent', detail: { id: null, number: shown, status, source: draft.source, failed: true } });
+    traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'failed', CONSENT_NOT_KEPT);
+    (t.textConsents ??= []).push({ id: null, status, number: shown, failed: true });
+    error(CONSENT_NOT_KEPT);
+  }
+}
+
+/** The say line owed after a consent recorded granted (Turn.consentSay), put after what the round said: the next piece said pays it. */
+function oweConsentLine(t: Turn, sp: Speaker): void {
+  const say = t.consentSay;
+  if (say === undefined) return;
+  delete t.consentSay;
+  sp.oweLine(say);
+}
+
+/**
  * A request's outcome; a failure says whether anything of it was said, whether it never began (stalled), and
  * whether the provider refused it for its rate limit (`rateLimited`, with the wait it asked for where it named one).
  */
@@ -1117,7 +1238,7 @@ async function roundAsked(t: Turn, sp: Speaker, emptyOk: boolean, routeStop: Abo
   const stop = routeStop !== undefined && t.signal !== undefined ? AbortSignal.any([routeStop, t.signal]) : routeStop ?? t.signal;
   const b = t.deps.business;
   const looks = lookUpNow(t);
-  const req: ModelRequest = { system: systemPrompt(b, t.st, t.deps.now(), t.unclear, looks), messages: requestMessages(t.st), tools: toolsOf(b, offeredNow(t), t.st.channel, transferNow(t), looks ? lookUpSpec(b) : undefined, unansweredQuestionNow(t) ? unansweredQuestionSpec(b) : undefined), maxTokens: b.model.maxTokens, ...(b.model.effort !== undefined ? { effort: b.model.effort } : {}) };
+  const req: ModelRequest = { system: systemPrompt(b, t.st, t.deps.now(), t.unclear, looks), messages: requestMessages(t.st), tools: toolsOf(b, offeredNow(t), t.st.channel, transferNow(t), looks ? lookUpSpec(b) : undefined, unansweredQuestionNow(t) ? unansweredQuestionSpec(b) : undefined, textConsentNow(t) ? textConsentSpec() : undefined), maxTokens: b.model.maxTokens, ...(b.model.effort !== undefined ? { effort: b.model.effort } : {}) };
   const budget = b.model.timeoutMs;
   const start = Date.now();
   const deadline = start + budget;
@@ -1375,13 +1496,15 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     // 2026-11-29; until then, decided 2026-11-27, such a round ended the turn), its last piece owed until that answer. A
     // second such round in a row, or one in the last round, ends the turn as a round with no calls does. With no words
     // beside them, or with any other call, the round goes on as every round with calls does.
-    const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => c.name === UNANSWERED_QUESTION) && r.text.trim() !== '';
+    // A round whose only calls are records of the caller's answer about texts (record_text_consent), or those and notes, is a
+    // notes-only round in every respect (decided 2026-12-07).
+    const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => isNote(c.name)) && r.text.trim() !== '';
     // The bar where the model may be asked once more (gaps.askAgainAt); null: never, as on a round with no calls.
     const bar: number | null = notesOnly && !once && i < MAX_ROUNDS - 1 ? askAgainAt(t.deps.business) : null;
     const asksOnce: boolean = bar !== null;
     const final = r.calls.length === 0 || (notesOnly && !asksOnce);
     // The calls that act, a note set aside: a round that ends the call with a note beside it ends on its own words too.
-    const acting = r.calls.filter((c) => c.name !== UNANSWERED_QUESTION);
+    const acting = r.calls.filter((c) => !isNote(c.name));
     // A round that only ends the call (nothing waits on a read-back) ends on its own words, where it wrote any: they are the goodbye.
     // Not while a change is kept unsent (or one refused an end_call this turn): that end_call is refused, the call goes on,
     // and the next round's words end the turn. Whether the caller withdrew it is read first, where it is being read.
@@ -1412,7 +1535,10 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       if (wrote !== '' && t.wrapUp !== undefined) t.wrapUp.dropped = (t.wrapUp.dropped ?? 0) + wrote.length;
     } else {
       if (held) sp.release();
-      said = sp.endRound(final || goodbye, asksOnce);
+      // A consent recorded granted says the business's line after the round's words (texts.consent.say): a round that would
+      // end the reply owes its last piece, so the line can follow it and be the final one.
+      const sayAfter = r.calls.some((c) => c.name === RECORD_TEXT_CONSENT) && t.deps.business.texts?.consent?.say !== undefined;
+      said = sp.endRound(final || goodbye, asksOnce || (sayAfter && (final || goodbye)));
     }
     if (mark !== undefined) mark.afterNotes = { said: said.length };
     afterNotes = asksOnce;
@@ -1425,13 +1551,18 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       t.own.push(said);
     }
     if (final) {
-      if (notesOnly) add(t.st, 'user', (await runCalls(t, r.calls)).results);
+      if (notesOnly) {
+        add(t.st, 'user', (await runCalls(t, r.calls)).results);
+        oweConsentLine(t, sp);
+      }
+      sp.pay(true);
       return { ok: true };
     }
     // After a notes-only round, the decision model reads the line's words while the notes run.
     const reading = bar !== null ? readNotes(t, bar) : null;
     const { results, readBack } = ran ?? (await runCalls(t, r.calls));
     add(t.st, 'user', results);
+    oweConsentLine(t, sp);
     if (cut(t)) {
       // A read-back the caller never heard waits for no answer: nothing is done, and the model may call it again.
       if (readBack !== null) unheardReadBack(t);
@@ -1465,7 +1596,7 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
         const line = lineFor(t, t.deps.business.lines.transfer ?? { en: TRANSFER_LINE });
         sp.line(line);
         add(t.st, 'assistant', [{ type: 'text', text: line }]);
-      }
+      } else sp.pay(true);
       t.ended = 'transfer';
       t.st.ended = 'transfer';
       t.st.transferBy = 'request';
@@ -1478,7 +1609,7 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
         const closing = lineFor(t, t.deps.business.lines.closing);
         sp.line(closing);
         add(t.st, 'assistant', [{ type: 'text', text: closing }]);
-      }
+      } else sp.pay(true);
       t.st.ended = 'closing';
       t.out.end('closing');
       return { ok: true };
@@ -1903,6 +2034,23 @@ function lastReplyOf(st: ConverseState): string | null {
   return null;
 }
 
+/**
+ * The line's whole last reply as sent, before the caller's words of this turn: every text of the line's since the caller's
+ * last words (a turn's rounds and the fixed lines kept in the conversation), with a read-back waiting for its answer last.
+ */
+function replySent(st: ConverseState): string {
+  const parts: string[] = [];
+  for (let m = st.messages.length - 1; m >= 0; m--) {
+    const msg = st.messages[m]!;
+    if (msg.role === 'user' && msg.content.some(callersOwn)) break;
+    if (msg.role !== 'assistant') continue;
+    const text = msg.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join(' ').trim();
+    if (text !== '') parts.unshift(text);
+  }
+  if (st.pending !== null) parts.push(st.pending.text);
+  return parts.join(' ');
+}
+
 /** A caller turn's route: the journey it leaves the call in, and the route as the trace keeps it. */
 interface Routed {
   next: JourneyState;
@@ -2118,6 +2266,7 @@ function traceRecordOf(t: Turn, input: Input, now: Date): { record: ConverseTrac
     ...(t.check !== undefined ? { check: t.check } : {}),
     ...(t.lookUps !== undefined ? { lookUps: t.lookUps } : {}),
     ...(t.gapNotes !== undefined ? { gapNotes: t.gapNotes } : {}),
+    ...(t.textConsents !== undefined ? { textConsents: t.textConsents } : {}),
     ...(t.notesReading !== undefined ? { notesReading: t.notesReading } : {}),
     ...(t.carriedNote ? { carriedNote: true as const } : {}),
     ...(t.carriedNoteDropped ? { carriedNoteDropped: true as const } : {}),
@@ -2226,6 +2375,9 @@ async function turnBody(t: Turn, sp: Speaker, input: Input, now: Date): Promise<
     const routed = hasJourneys(deps.business);
     // A state saved before journeys starts where its call would have.
     if (routed) st.journey ??= initialJourney(deps.business, st.caller);
+    // The line's last reply as the caller heard it, for a consent record (consent.ts consentAsked), read before the
+    // conversation is rewritten to what was heard: the whole reply as sent, beside the channel's report.
+    if (textConsentNow(t)) t.asked = consentAsked(st.channel, replySent(st), input.heard);
     // What the caller heard of the last reply, before their words (and before routing reads that reply).
     if (input.heard !== undefined) applyHeard(st, input.heard);
     const lastReply = routed ? lastReplyOf(st) : null;

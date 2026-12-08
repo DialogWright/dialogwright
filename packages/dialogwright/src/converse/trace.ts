@@ -4,6 +4,7 @@ import type { ToolCall } from '../gate/types';
 import type { ActionSpec } from './business/schema';
 import type { RouteOutcome } from './journeys';
 import type { GapNoteRecord } from './gaps';
+import type { ConsentTraceRecord } from './consent';
 import type { LookUpRecord } from './knowledge';
 
 /**
@@ -146,6 +147,12 @@ export interface ConverseTraceRecord {
    * turn's lookups before it found (its outcome and topic), and the journey the call was in. Absent: none.
    */
   gapNotes?: GapNoteRecord[];
+  /**
+   * Each answer about texts the runtime recorded this turn (its record_text_consent, converse/consent.ts): the consent
+   * record's id (null where the store could not keep it), its status and the number by its last four. Never the words
+   * asked and answered, which only the consent store keeps. Absent: none.
+   */
+  textConsents?: ConsentTraceRecord[];
   /**
    * After a round whose only calls were notes written beside the agent's words, the decision model's reading of whether
    * those words only said the line would check (converse/gaps.ts ONLY_CHECKING): its probability (null: it failed or was

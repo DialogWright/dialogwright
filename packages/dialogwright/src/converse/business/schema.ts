@@ -105,6 +105,14 @@ export const UNANSWERED_QUESTION = 'unanswered_question';
 /** How a gap note's question is recorded in the trace and the audit, where agent.yaml's `gaps.audit` does not say: by its length. */
 export const UNANSWERED_QUESTION_AUDIT_DEFAULT = 'length';
 
+/**
+ * The runtime's own record of the caller's answer about texts (decided 2026-12-07): offered where agent.yaml's
+ * `texts.consent.record` is on and the app has a consent store (TEXT_CONSENT), on a turn with the caller's words. It keeps
+ * the answer in the consent store with the line's last reply as the caller heard it and their own words (converse/consent.ts).
+ * No business action takes its name.
+ */
+export const RECORD_TEXT_CONSENT = 'record_text_consent';
+
 /** What the line does with a caller who asks for a person while the business is closed (agent.yaml transfer.whenClosed). */
 export const TRANSFER_WHEN_CLOSED = ['callback', 'transfer'] as const;
 
@@ -325,6 +333,7 @@ function crossChecks(value: unknown, ctx: z.core.$RefinementCtx): void {
     if (name === TRANSFER_CALL) issue(ctx, ['actions', name], `"${TRANSFER_CALL}" is the runtime's own action`, `name the action something else: the runtime offers "${TRANSFER_CALL}", which puts a call through to transfer.number`);
     if (name === LOOK_UP) issue(ctx, ['actions', name], `"${LOOK_UP}" is the runtime's own action`, `name the action something else: the runtime offers "${LOOK_UP}", which looks the caller's question up in the knowledge base (kb/)`);
     if (name === UNANSWERED_QUESTION) issue(ctx, ['actions', name], `"${UNANSWERED_QUESTION}" is the runtime's own action`, `name the action something else: the runtime offers "${UNANSWERED_QUESTION}", which records a question the business could not answer for the business to review`);
+    if (name === RECORD_TEXT_CONSENT) issue(ctx, ['actions', name], `"${RECORD_TEXT_CONSENT}" is the runtime's own action`, `name the action something else: the runtime offers "${RECORD_TEXT_CONSENT}" (texts.consent), which keeps the caller's answer about texts in the consent store`);
     if (!isMap(a)) continue;
     const params = isMap(a.params) ? a.params : {};
     if (a.kind === 'change' && a.readBack === undefined) {
@@ -616,9 +625,18 @@ export const agentBusinessSchema = z
       .optional()
       .describe('Where a call goes when it is handed to a person: on a call, the runtime\'s own transfer_call puts the caller through on their request (while the business is open, by default), and a call the model has failed past limits.failuresPerCall is handed there after the handoff line. Nothing of the call is passed to the person.'),
     texts: z
-      .strictObject({ optIn: textsOptInSchema.optional() })
+      .strictObject({
+        optIn: textsOptInSchema.optional(),
+        consent: z
+          .strictObject({
+            record: z.enum(['on', 'off']).default('off').describe(`on: the runtime's own "${RECORD_TEXT_CONSENT}" is offered to the agent model, on a call and in a chat, on every turn with the caller's words, where the app has a consent store (TEXT_CONSENT record or required, with TEXT_CONSENT_DIR); the model calls it when the caller has just answered whether the business may text them, and the runtime keeps the answer in the consent store with the line's last reply as the caller heard it and the caller's own words, the decision model's reading of them beside the model's. off: it is not offered. Default: off.`),
+            say: worded('A disclosure said word for word right after a consent recorded granted, in the same reply, and kept in the record (for example the rates notice and how to stop)').optional(),
+          })
+          .optional()
+          .describe(`The caller's answer about texts, kept as proof (decided 2026-12-07): the runtime's own "${RECORD_TEXT_CONSENT}". Absent: not offered.`),
+      })
       .optional()
-      .describe('Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). Default: none.'),
+      .describe('Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted, and the record of a caller\'s answer about texts on a call or a chat (consent) (decided 2026-12-07). Default: none.'),
   })
   .check(checkAlways(crossChecks))
   .describe('agent.yaml: the business the converse runtime speaks for.');

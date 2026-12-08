@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { converseChecks, formatResult, optInChecks, textChecks, googleCalendarChecks, hostChecks, languageChecks, main, noiseSuppressionChecks, runDoctor, settingsFileCheck, wordingChecks, type CheckId, type CheckResult, type DoctorDeps } from './doctor';
+import { consentRecordChecks, converseChecks, formatResult, optInChecks, textChecks, googleCalendarChecks, hostChecks, languageChecks, main, noiseSuppressionChecks, runDoctor, settingsFileCheck, wordingChecks, type CheckId, type CheckResult, type DoctorDeps } from './doctor';
 import { main as cliMain } from '../define/cli';
 import { loadAppFolder, OLD_AGENT_MODE_FIX } from '../define/load';
 import { CONVERSE_FIXTURE_DIR } from '../testing/converse/app';
@@ -1171,6 +1171,26 @@ describe('texts in pnpm diagnose', () => {
 
   it('a setting the server would refuse fails, with the fix', () => {
     expect(textChecks({ ...base, TEXT_PROVIDER: 'telnyx' })).toEqual([{ id: 'texts', status: 'fail', message: expect.stringMatching(/^TEXT_PROVIDER is telnyx, but TELNYX_API_KEY is unset/), fix: 'fix the setting in the settings file, or unset TEXT_FROM to send no texts' }]);
+  });
+});
+
+describe('consentRecordChecks (an agent app\'s record_text_consent, texts.consent.record)', () => {
+  const agent = (texts: unknown): string => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'app.yaml'), JSON.stringify({ id: 'visits', mode: 'agent' }));
+    writeFileSync(join(dir, 'agent.yaml'), JSON.stringify(texts === null ? {} : { texts }));
+    return dir;
+  };
+  it('says nothing where agent.yaml does not turn it on, or for a scripted app', () => {
+    expect(consentRecordChecks(agent(null), {})).toEqual([]);
+    expect(consentRecordChecks(agent({ consent: { record: 'off' } }), {})).toEqual([]);
+    const scripted = tempDir();
+    writeFileSync(join(scripted, 'app.yaml'), JSON.stringify({ id: 'requests' }));
+    expect(consentRecordChecks(scripted, {})).toEqual([]);
+  });
+  it('warns where TEXT_CONSENT is off, as the action is then not offered; ok with a store', () => {
+    expect(consentRecordChecks(agent({ consent: { record: 'on' } }), {})).toEqual([{ id: 'texts', status: 'warn', message: expect.stringContaining('record_text_consent is not offered'), fix: 'set TEXT_CONSENT=record (or required) and TEXT_CONSENT_DIR' }]);
+    expect(consentRecordChecks(agent({ consent: { record: 'on' } }), { TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/tmp/consent' }).map((r) => r.status)).toEqual(['ok']);
   });
 });
 

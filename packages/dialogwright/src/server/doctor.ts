@@ -335,6 +335,8 @@ export async function runDoctor(o: DoctorOptions, deps: DoctorDeps = defaultDoct
   results.push(...textChecks(o.env));
   // The opt-in page (texts.optIn), for an app that has one: whether it can take a sign-up, from the settings alone.
   if (o.appDir !== undefined) results.push(...optInChecks(o.appDir, o.env));
+  // An agent app that records a caller's answer about texts (texts.consent.record): whether it has the store to keep it in.
+  if (o.appDir !== undefined) results.push(...consentRecordChecks(o.appDir, o.env));
   if (o.appDir !== undefined) results.push(...recordsChecks(o.appDir, config));
   // The app's languages as the carriers listed are sent them: a tag with no region, a recognizer that hears English only.
   if (o.appDir !== undefined) results.push(...languageChecks(o.appDir, config));
@@ -600,6 +602,33 @@ function optInOf(appDir: string): { id: string; optIn: unknown } | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * An agent app whose agent.yaml records a caller's answer about texts (texts.consent.record: on; the runtime's
+ * record_text_consent, decided 2026-12-07): with no consent store (TEXT_CONSENT off) it is not offered, so a warning with
+ * the fix; with one, ok. Nothing for any other app. From the YAML and the settings alone.
+ */
+export function consentRecordChecks(appDir: string, env: Env): CheckResult[] {
+  let record: unknown;
+  try {
+    const app = parseYaml(readFileSync(join(appDir, APP_FILE), 'utf8')) as { mode?: unknown } | null;
+    if (app?.mode !== 'agent') return [];
+    const agent = parseYaml(readFileSync(join(appDir, AGENT_FILE), 'utf8')) as { texts?: { consent?: { record?: unknown } } } | null;
+    record = agent?.texts?.consent?.record;
+  } catch {
+    return [];
+  }
+  if (record !== 'on') return [];
+  let mode: string | null;
+  try {
+    mode = textConsentSettings(env).mode;
+  } catch {
+    mode = null;
+  }
+  if (mode === null) return [];
+  if (mode === 'off') return [{ id: 'texts', status: 'warn', message: 'agent.yaml\'s texts.consent.record is on, but TEXT_CONSENT is off: record_text_consent is not offered, so no caller\'s answer about texts is recorded', fix: 'set TEXT_CONSENT=record (or required) and TEXT_CONSENT_DIR' }];
+  return [{ id: 'texts', status: 'ok', message: `a caller's answer about texts is recorded by record_text_consent in TEXT_CONSENT_DIR (TEXT_CONSENT ${mode})` }];
 }
 
 /**
@@ -1133,6 +1162,7 @@ export function hostChecks(host: ResolvedHost, env: Env, platform: NodeJS.Platfo
     out.push(...agentChecks(app.dir).map(tag));
     out.push(...textChecks(read.env).map(tag));
     out.push(...optInChecks(app.dir, read.env).map(tag));
+    out.push(...consentRecordChecks(app.dir, read.env).map(tag));
     const server = serverConfigOf(env);
     // An agent app's calls (its voices, its transfer number): only where a call reaches it, the default or a number listed for it.
     out.push(...converseChecks(app.dir, read.env, server === null ? null : { ...server, voiceProviders: reached.has(app.id) ? server.voiceProviders : [] }).map(tag));

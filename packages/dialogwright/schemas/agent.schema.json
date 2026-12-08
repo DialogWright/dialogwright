@@ -1876,7 +1876,7 @@
       "additionalProperties": false
     },
     "texts": {
-      "description": "Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). Default: none.",
+      "description": "Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted, and the record of a caller's answer about texts on a call or a chat (consent) (decided 2026-12-07). Default: none.",
       "type": "object",
       "properties": {
         "optIn": {
@@ -1944,6 +1944,37 @@
           ],
           "additionalProperties": false,
           "description": "The opt-in page, /<app id>/texts: a public page where a person gives a number and ticks a box to be texted, the consent kept in the consent store (TEXT_CONSENT) and a confirmation texted (TEXT_FROM). Default: none."
+        },
+        "consent": {
+          "description": "The caller's answer about texts, kept as proof (decided 2026-12-07): the runtime's own \"record_text_consent\". Absent: not offered.",
+          "type": "object",
+          "properties": {
+            "record": {
+              "default": "off",
+              "description": "on: the runtime's own \"record_text_consent\" is offered to the agent model, on a call and in a chat, on every turn with the caller's words, where the app has a consent store (TEXT_CONSENT record or required, with TEXT_CONSENT_DIR); the model calls it when the caller has just answered whether the business may text them, and the runtime keeps the answer in the consent store with the line's last reply as the caller heard it and the caller's own words, the decision model's reading of them beside the model's. off: it is not offered. Default: off.",
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            },
+            "say": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A disclosure said word for word right after a consent recorded granted, in the same reply, and kept in the record (for example the rates notice and how to stop), in English."
+                }
+              },
+              "required": [
+                "en"
+              ],
+              "additionalProperties": false,
+              "description": "A disclosure said word for word right after a consent recorded granted, in the same reply, and kept in the record (for example the rates notice and how to stop), per language."
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { agentBusinessProblems } from './business/load';
+import { AGREES_TO_TEXTS, CONSENT_AT, consentAsked, consentDraftOf, consentResult, consentStatus, RECORD_TEXT_CONSENT, textConsentOn, textConsentSpec } from './consent';
+import { policyOf } from './policy';
+
+/**
+ * The runtime's record of a caller's answer about texts (record_text_consent, decided 2026-12-07): its status from the
+ * model's answer and the decision model's reading, the question as the caller heard it, and the record the store keeps.
+ */
+
+const BUSINESS = `business:
+  name: Example Menders
+  about: We mend small household items.
+  hours: Weekdays, 9 to 5.
+priceCaveat: { en: The final price is confirmed once the item has been seen. }
+persona: { style: Calm. }
+lines:
+  greeting: { en: "Example Menders, how can I help?" }
+  closing: { en: "Goodbye." }
+  recovery: { en: "Sorry?" }
+  handoff: { en: "A person will call you back." }
+model: { default: "anthropic:claude-haiku-5-5" }
+actions:
+  check_availability:
+    about: List the free windows on a day.
+    kind: lookup
+    params:
+      day: { type: date, about: The day. }
+`;
+
+describe('consentStatus', () => {
+  it('is granted only where the model said yes and the reading is at the bar or above', () => {
+    expect(consentStatus('yes', CONSENT_AT)).toBe('granted');
+    expect(consentStatus('yes', 0.95)).toBe('granted');
+    expect(consentStatus('yes', 0.69)).toBe('declined');
+    expect(consentStatus('no', 0.95)).toBe('declined');
+    expect(consentStatus('no', 0.1)).toBe('declined');
+    expect(consentStatus('yes', null)).toBe('declined');
+  });
+});
+
+describe('consentAsked: the question as the caller heard it', () => {
+  const SENT = 'May we text you updates about your visit?';
+  it('in a chat, the reply as shown', () => {
+    expect(consentAsked('chat', SENT, undefined)).toEqual({ text: SENT });
+  });
+  it('on a call, the carrier\'s report where it came, else the whole reply as sent', () => {
+    expect(consentAsked('voice', SENT, { text: 'May we text you', spokeBefore: false, reported: true })).toEqual({ text: 'May we text you', heardReported: true });
+    expect(consentAsked('voice', SENT, { text: 'May we', spokeBefore: false })).toEqual({ text: SENT, heardReported: false });
+    expect(consentAsked('voice', SENT, undefined)).toEqual({ text: SENT, heardReported: false });
+  });
+  it('on a call, nothing where the caller spoke before the reply began', () => {
+    expect(consentAsked('voice', SENT, { text: null, spokeBefore: true })).toEqual({ text: '', heardReported: false, spokeBefore: true });
+  });
+});
+
+describe('consentDraftOf', () => {
+  it('keeps the runtime\'s words, the source by channel, and the evidence', () => {
+    const d = consentDraftOf({ app: 'menders', number: '+15555550142', channel: 'voice', asked: { text: 'May we text you?', heardReported: true }, answered: 'Yes please.', read: { callId: 'call-1', turn: 3, modelAnswer: 'yes', reading: 0.9, said: 'Msg and data rates may apply. Reply STOP to opt out.' } });
+    expect(d).toEqual({
+      app: 'menders', number: '+15555550142', status: 'granted', source: 'voice', asked: 'May we text you?', answered: 'Yes please.',
+      evidence: { callId: 'call-1', turn: 3, modelAnswer: 'yes', reading: 0.9, heardReported: true, said: 'Msg and data rates may apply. Reply STOP to opt out.' },
+    });
+  });
+  it('a reading that failed is declined, with why', () => {
+    const d = consentDraftOf({ app: 'menders', number: '+15555550142', channel: 'chat', asked: { text: 'May we text you?' }, answered: 'yes', read: { callId: 'chat-1', turn: 1, modelAnswer: 'yes', reading: null, why: 'late' } });
+    expect(d.status).toBe('declined');
+    expect(d.source).toBe('chat');
+    expect(d.evidence).toEqual({ callId: 'chat-1', turn: 1, modelAnswer: 'yes', readingFailed: 'late' });
+  });
+});
+
+describe('the action', () => {
+  it('a lookup with answer (yes or no) and number (a phone), the number recorded by its last four', () => {
+    const spec = textConsentSpec();
+    expect(spec.kind).toBe('lookup');
+    expect(spec.params.answer).toMatchObject({ type: 'choice', options: ['yes', 'no'] });
+    expect(spec.params.number).toMatchObject({ type: 'phone' });
+    expect(spec.audit).toEqual({ answer: 'keep', number: 'last4' });
+  });
+  it('the decision model is asked one noul question', () => {
+    expect(Object.keys(AGREES_TO_TEXTS)).toEqual(['agreesToTexts']);
+    expect(AGREES_TO_TEXTS.agreesToTexts!.type).toBe('noul');
+  });
+  it('the model is told one short fact', () => {
+    expect(consentResult('granted', 'yes', undefined)).toBe('Recorded: the caller agreed to texts.');
+    expect(consentResult('declined', 'no', undefined)).toBe('Recorded: no consent to texts.');
+    expect(consentResult('declined', 'yes', undefined)).toMatch(/^Recorded: no consent to texts\. /);
+  });
+});
+
+describe('agent.yaml: texts.consent', () => {
+  const yaml = (t: string): ReturnType<typeof agentBusinessProblems> => agentBusinessProblems(`${BUSINESS}${t}`);
+  it('record is on or off, off by default; say is a line in English', () => {
+    expect(yaml('').value!.texts).toBeUndefined();
+    expect(yaml('texts: { consent: {} }\n').value!.texts).toEqual({ consent: { record: 'off' } });
+    expect(yaml('texts: { consent: { record: on, say: { en: "Reply STOP to opt out." } } }\n').value!.texts).toEqual({ consent: { record: 'on', say: { en: 'Reply STOP to opt out.' } } });
+    expect(yaml('texts: { consent: { record: maybe } }\n').problems.map((p) => p.path)).toContain('texts.consent.record');
+  });
+  it('in the gate only where record is on', () => {
+    expect(textConsentOn(yaml('').value!)).toBe(false);
+    expect(policyOf(yaml('').value!).source.actions).not.toHaveProperty(RECORD_TEXT_CONSENT);
+    const on = yaml('texts: { consent: { record: on } }\n').value!;
+    expect(textConsentOn(on)).toBe(true);
+    expect(policyOf(on).source.actions).toHaveProperty(RECORD_TEXT_CONSENT);
+  });
+  it('refuses an app action named record_text_consent: it is the runtime\'s own', () => {
+    const r = agentBusinessProblems(BUSINESS.replace('actions:\n', 'actions:\n  record_text_consent:\n    about: Something else.\n    kind: lookup\n    params: {}\n'));
+    expect(r.value).toBeUndefined();
+    expect(r.problems.map((p) => p.message)).toContain('"record_text_consent" is the runtime\'s own action');
+  });
+});

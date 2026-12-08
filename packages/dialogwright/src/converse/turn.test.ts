@@ -16,6 +16,7 @@ import { systemPrompt, toolsOf } from './prompt';
 import { fakeCalendar } from './sources/calendar';
 import { businessZone, newConverseState, type ConverseState } from './state';
 import type { ConverseTraceRecord } from './trace';
+import { memoryConsentStore, type ConsentStore } from '../texts/consent';
 import { BRIDGE_AFTER_MS, confirmedHashFor, ConverseTurnError, converseTurn, CUT_IN_NOTE, MAX_ROUNDS, readBackHeard, UNHEARD_NOTE, type ConverseDeps, type Heard, type Input, type Out } from './turn';
 
 /**
@@ -119,7 +120,7 @@ const rateLimited = (retryAfterMs?: number): ModelEvent => ({ type: 'error', kin
  * A decision model that reads every answer as `reading` (its `change`, whether the caller says what should be different,
  * and its `wrappingUp`, whether the caller is wrapping up the call, only where given), keeping what it was asked.
  */
-function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number }): JevClient & { asked: JevRequest[] } {
+function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }): JevClient & { asked: JevRequest[] } {
   const asked: JevRequest[] = [];
   return {
     asked,
@@ -132,6 +133,7 @@ function fakeJev(reading: { yes: number; no: number; change?: number; wrappingUp
           ...(reading.change !== undefined ? { saysChange: { type: 'noul' as const, noul: reading.change } } : {}),
           ...(reading.wrappingUp !== undefined ? { wrappingUp: { type: 'noul' as const, noul: reading.wrappingUp } } : {}),
           ...(reading.onlyChecking !== undefined ? { onlyChecking: { type: 'noul' as const, noul: reading.onlyChecking } } : {}),
+          ...(reading.agreesToTexts !== undefined ? { agreesToTexts: { type: 'noul' as const, noul: reading.agreesToTexts } } : {}),
         },
         model: 'fake',
         usage: { inputTokens: 0, outputTokens: 0, estimated: true },
@@ -159,7 +161,7 @@ interface Harness {
   run(s: ConverseState, input: Input): Promise<ConverseState>;
 }
 
-function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead'] } = {}): Harness {
+function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead']; consentStore?: ConsentStore } = {}): Harness {
   const b = business(o.edit);
   const model = (o.model ?? fakeModel(turns)) as Harness['model'];
   const calendar = fakeCalendar({ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], windows: [{ name: 'morning', label: 'by noon', capacity: 1 }, { name: 'afternoon', label: 'by five', capacity: 1 }], now: () => o.now ?? NOW, timeZone: businessZone(b) });
@@ -211,6 +213,7 @@ function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number
     trace: (r) => void traces.push(r),
     jevTimeoutMs: o.jevTimeoutMs ?? 1000,
     ...(o.onClaimsRead !== undefined ? { onClaimsRead: o.onClaimsRead } : {}),
+    ...(o.consentStore !== undefined ? { consentStore: o.consentStore } : {}),
   };
   return { deps, model, rows, said, held, ended, traces, calendar, notified, calledBack, jev, out, run: (s, input) => converseTurn(s, input, deps, out) };
 }
@@ -4747,5 +4750,186 @@ describe('agent.yaml: gaps', () => {
     const r = agentBusinessProblems(BUSINESS.replace('actions:\n', 'actions:\n  unanswered_question:\n    about: Something else.\n    kind: lookup\n    params: {}\n'));
     expect(r.value).toBeUndefined();
     expect(r.problems.map((p) => p.message)).toContain('"unanswered_question" is the runtime\'s own action');
+  });
+});
+
+/**
+ * The runtime's own record of the caller's answer about texts (record_text_consent, decided 2026-12-07): offered where
+ * agent.yaml's texts.consent.record is on and the app has a consent store, on a turn with the caller's words; the record
+ * filled by the runtime (the line's last reply as the caller heard it, the caller's words), granted only where the model's
+ * yes and the decision model's reading agree; the say line said after a grant and kept; a notes-only round as a gap note's.
+ */
+describe('record_text_consent', () => {
+  const ASK = 'Would you like a text when your visit is booked?';
+  const SAY = 'Message and data rates may apply. Reply STOP to stop.';
+  const on = (t: string): string => `${t}checks:\n  claims: { mode: off }\ntexts:\n  consent:\n    record: on\n`;
+  const withSay = (t: string): string => `${on(t)}    say: { en: "${SAY}" }\n`;
+  const yes = (id = 't1', number = 'caller'): ModelEvent[] => [text('Great.'), call(id, 'record_text_consent', { answer: 'yes', number }), done('tool')];
+  const names = (h: Harness, i = -1): string[] => (h.model.requests.at(i) as unknown as { tools: { name: string }[] }).tools.map((x) => x.name);
+  const chat = (): ConverseState => newConverseState({ appId: 'menders', callId: 'chat-1', channel: 'chat' });
+  /** A call up to the line asking about texts: the greeting, then the caller's request and the line's question. */
+  async function upToAsk(h: Harness, start: ConverseState = fresh()): Promise<ConverseState> {
+    const s = await h.run(start, { kind: 'start' });
+    return h.run(s, { kind: 'text', text: 'I want to bring my lamp in.' });
+  }
+
+  it('a yes is recorded granted with the question as heard and the caller\'s words', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes()], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes, please text me.', heard: { cutIn: false, text: ASK, spokeBefore: false, reported: true } });
+    const [r, ...more] = store.history('menders', CALLER_NUMBER);
+    expect(more).toEqual([]);
+    expect(r).toMatchObject({ app: 'menders', number: CALLER_NUMBER, status: 'granted', source: 'voice', asked: ASK, answered: 'Yes, please text me.' });
+    expect(r!.evidence).toEqual({ callId: 'call-1', turn: 2, modelAnswer: 'yes', reading: 0.9, heardReported: true });
+    // The decision model was asked of the question as heard and the caller's words.
+    expect(h.jev.asked.filter((q) => 'agreesToTexts' in q.questions).map((q) => q.state)).toEqual([{ asked: ASK, answered: 'Yes, please text me.' }]);
+    expect(JSON.stringify(s.messages.at(-1))).toContain('Recorded: the caller agreed to texts.');
+  });
+
+  it('asked is what the caller heard: the carrier\'s report of a reply cut off, else the whole reply as sent', async () => {
+    const cutOff = memoryConsentStore();
+    let h = harness([[text(ASK), done()], yes()], { edit: on, consentStore: cutOff, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    await h.run(s, { kind: 'text', text: 'Yes.', heard: { cutIn: true, text: 'Would you like a text', spokeBefore: false, reported: true } });
+    expect(cutOff.history('menders', CALLER_NUMBER)[0]).toMatchObject({ asked: 'Would you like a text', evidence: expect.objectContaining({ heardReported: true }) });
+    const estimated = memoryConsentStore();
+    h = harness([[text(ASK), done()], yes()], { edit: on, consentStore: estimated, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    s = await upToAsk(h);
+    await h.run(s, { kind: 'text', text: 'Yes.', heard: { cutIn: true, text: 'Would you', spokeBefore: false } });
+    expect(estimated.history('menders', CALLER_NUMBER)[0]).toMatchObject({ asked: ASK, evidence: expect.objectContaining({ heardReported: false }) });
+    // In a chat, the reply as shown, with nothing said of a report.
+    const shown = memoryConsentStore();
+    h = harness([[text(ASK), done()], yes('t1', '+15555550142')], { edit: on, consentStore: shown, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    s = await upToAsk(h, chat());
+    await h.run(s, { kind: 'text', text: 'Yes.' });
+    const c = shown.history('menders', CALLER_NUMBER)[0]!;
+    expect(c).toMatchObject({ asked: ASK, source: 'chat' });
+    expect(c.evidence).not.toHaveProperty('heardReported');
+  });
+
+  it('no caller words, no record: not offered on a silence turn, and one called there is refused', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], [text('Are you still there?'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')], [text('Are you still there?'), done()]], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    const s = await upToAsk(h);
+    await h.run(s, { kind: 'silence', ms: 9000, count: 1 });
+    expect(names(h, 1)).not.toContain('record_text_consent');
+    expect(store.history('menders', CALLER_NUMBER)).toEqual([]);
+    expect(h.traces.at(-1)!.tools).toEqual([expect.objectContaining({ name: 'record_text_consent', outcome: 'refused' })]);
+    expect(h.rows.some((r) => r.type === 'converse_refused' && r.detail.action === 'record_text_consent' && r.detail.reason === 'not-offered')).toBe(true);
+  });
+
+  it('the model\'s yes and the reading\'s no record declined, and the model is told', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes()], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.2 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Hmm, what would you text me?' });
+    expect(store.history('menders', CALLER_NUMBER)[0]).toMatchObject({ status: 'declined', evidence: expect.objectContaining({ modelAnswer: 'yes', reading: 0.2 }) });
+    expect(JSON.stringify(s.messages.at(-1))).toContain('Recorded: no consent to texts.');
+    // No say line after a record that is not granted.
+    expect(h.said.at(-1)).toEqual(['Great.', true]);
+  });
+
+  it('a reading that fails or is late records declined, with why', async () => {
+    const failing = fakeJev({ yes: 0.95, no: 0.05 });
+    failing.ask = async (req) => {
+      failing.asked.push(req);
+      if ('agreesToTexts' in req.questions) throw new Error('decision model down');
+      return { answers: {}, model: 'fake', usage: { inputTokens: 0, outputTokens: 0, estimated: true }, latencyMs: 1, source: 'jev' };
+    };
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes()], { edit: on, consentStore: store, jev: failing });
+    const s = await upToAsk(h);
+    await h.run(s, { kind: 'text', text: 'Yes.' });
+    expect(store.history('menders', CALLER_NUMBER)[0]).toMatchObject({ status: 'declined', evidence: expect.objectContaining({ readingFailed: 'error' }) });
+  });
+
+  it('the say line is said after a grant, word for word, after the model\'s words, the final piece, and kept in the record', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes()], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes please.' });
+    expect(h.said.slice(-2)).toEqual([['Great.', false], [SAY, true]]);
+    expect(h.traces.at(-1)!.replies).toEqual(['Great.', SAY]);
+    expect(store.history('menders', CALLER_NUMBER)[0]!.evidence).toMatchObject({ said: SAY });
+    expect(JSON.stringify(s.messages.at(-1))).toContain(SAY);
+  });
+
+  it('the say line, written beside end_call, is said after the goodbye and before the call ends', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], [text('Great, goodbye.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('e1', 'end_call', {}), done('tool')]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    const s = await upToAsk(h);
+    const after = await h.run(s, { kind: 'text', text: 'Yes, that is all.' });
+    expect(after.ended).toBe('closing');
+    expect(h.said.slice(-2)).toEqual([['Great, goodbye.', false], [SAY, true]]);
+  });
+
+  it('offered only where texts.consent.record is on and the app has a consent store; one called otherwise is refused as not offered', async () => {
+    const turns = (): ModelEvent[][] => [[text(ASK), done()], yes(), [text('Noted.'), done()]];
+    const store = memoryConsentStore();
+    const offered = harness(turns(), { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(offered);
+    expect(names(offered)).toEqual(['check_availability', 'book', 'callback', 'leave_note', 'unanswered_question', 'record_text_consent', 'end_call']);
+    for (const h of [harness(turns(), { edit: on }), harness(turns(), { edit: (t) => `${t}checks:\n  claims: { mode: off }\n`, consentStore: store })]) {
+      s = await upToAsk(h);
+      expect(names(h)).not.toContain('record_text_consent');
+      await h.run(s, { kind: 'text', text: 'Yes.' });
+      expect(h.traces.at(-1)!.tools).toEqual([expect.objectContaining({ name: 'record_text_consent', outcome: 'refused' })]);
+      expect(h.rows.some((r) => r.type === 'converse_refused' && r.detail.action === 'record_text_consent' && r.detail.reason === 'not-offered')).toBe(true);
+    }
+    expect(store.history('menders', CALLER_NUMBER)).toEqual([]);
+  });
+
+  it('the audit row names the record by id and the number by its last four; the trace the same, the number never whole', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes()], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    const s = await upToAsk(h);
+    await h.run(s, { kind: 'text', text: 'Yes.' });
+    const id = store.history('menders', CALLER_NUMBER)[0]!.id;
+    expect(h.rows.find((r) => r.type === 'consent')!.detail).toEqual({ id, number: '...0142', status: 'granted', source: 'voice' });
+    expect(h.rows.find((r) => r.type === 'gate' && r.detail.tool === 'record_text_consent')!.detail).toMatchObject({ verdict: 'ALLOW' });
+    expect(h.traces.at(-1)!.textConsents).toEqual([{ id, status: 'granted', number: '...0142' }]);
+    expect(JSON.stringify(h.rows)).not.toContain('5555550142');
+    expect(JSON.stringify(h.traces)).not.toContain('5555550142');
+  });
+
+  it('a number the caller gave is kept as E.164; one that is no number is invalid and nothing is recorded', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes('t1', '(555) 555-0199')], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    const s = await upToAsk(h);
+    await h.run(s, { kind: 'text', text: 'Yes, at 555 555 0199.' });
+    expect(store.history('menders', '+15555550199')).toHaveLength(1);
+    const bad = harness([[text(ASK), done()], yes('t1', 'my cell'), [text('What number?'), done()]], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    const b = await upToAsk(bad);
+    await bad.run(b, { kind: 'text', text: 'Yes, my cell.' });
+    expect(bad.traces.at(-1)!.tools).toEqual([expect.objectContaining({ name: 'record_text_consent', outcome: 'invalid' })]);
+    expect(store.history('menders', CALLER_NUMBER)).toEqual([]);
+  });
+
+  it('a store that cannot keep it: the model is told it was not recorded, nothing is said of it, and the audit records the failure', async () => {
+    const broken: ConsentStore = { append: () => { throw new Error('damaged day file'); }, latest: () => null, history: () => [] };
+    const h = harness([[text(ASK), done()], yes()], { edit: withSay, consentStore: broken, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes.' });
+    expect(h.said.at(-1)).toEqual(['Great.', true]);
+    expect(JSON.stringify(s.messages.at(-1))).toContain('Not recorded');
+    expect(h.rows.find((r) => r.type === 'consent')!.detail).toEqual({ id: null, number: '...0142', status: 'granted', source: 'voice', failed: true });
+    expect(h.traces.at(-1)!.textConsents).toEqual([{ id: null, status: 'granted', number: '...0142', failed: true }]);
+  });
+
+  it('a round with only the consent action and text ends the turn as a notes-only round does: the lead-in check asked, the model asked once more only at its bar', async () => {
+    const store = memoryConsentStore();
+    const ends = harness([[text(ASK), done()], yes(), [text('Never asked.'), done()]], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.1 } });
+    let s = await upToAsk(ends);
+    await ends.run(s, { kind: 'text', text: 'Yes.' });
+    expect(ends.model.requests).toHaveLength(2);
+    expect(ends.said.at(-1)).toEqual(['Great.', true]);
+    expect(ends.jev.asked.some((q) => 'onlyChecking' in q.questions)).toBe(true);
+    const again = harness([[text(ASK), done()], [text('Let me set that up.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('g1', 'unanswered_question', { question: 'Whether texts cost anything' }), done('tool')], [done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.95 } });
+    s = await upToAsk(again);
+    await again.run(s, { kind: 'text', text: 'Yes, does it cost anything?' });
+    expect(again.model.requests).toHaveLength(3);
+    // The lead-in, then the say line, the last piece final once the empty answer is in.
+    expect(again.said.slice(-2)).toEqual([['Let me set that up.', false], [SAY, true]]);
   });
 });

@@ -599,6 +599,13 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     if (store === undefined) consentStores.set(c.dir!, (store = fileConsentStore(c.dir!)));
     consentApps.set(a.id, { mode: c.mode, store, held: new Set() });
   }
+  // An agent app whose agent.yaml records a caller's answer about texts (texts.consent.record: on) needs the store to keep it in:
+  // without one the runtime's record_text_consent is not offered, and the start says so (as pnpm diagnose does).
+  for (const a of hosted) {
+    if (isConverseApp(a.app) && a.app.business.texts?.consent?.record === 'on' && !consentApps.has(a.id)) {
+      log(`WARNING: ${tag(a.id)}texts: agent.yaml's texts.consent.record is on, but TEXT_CONSENT is off: record_text_consent is not offered, so no caller's answer about texts is recorded; set TEXT_CONSENT=record (or required) and TEXT_CONSENT_DIR`);
+    }
+  }
   let textSecret: string | null = config.providerSecrets.twilio ?? null;
   let telnyxTextKey: string | null = config.providerSecrets.telnyx ?? null;
   let telnyxSends = false;
@@ -1093,6 +1100,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
   const chatOf = (a: (typeof hosted)[number]): ChatEndpoint => (isConverseApp(a.app) ? converseChatOf(a as AppRun<ConverseApp>) : scriptedChatOf(a as AppRun<App>));
   const converseChatOf = (a: AppRun<ConverseApp>): ChatEndpoint => chatTransport(transportOf(a), converseChatRuntime({
     app: a.app, model: converseModels.get(a.id)!, jev: clientOf(a.id), jevTimeoutMs: thresholds.JEV_TIMEOUT_MS, audit: auditOf(a.id), texts: textsOf(a.id), now, log,
+    ...(consentApps.get(a.id) !== undefined ? { consentStore: consentApps.get(a.id)!.store } : {}),
     ...(overrides.onTurnEnd !== undefined ? { onTurnEnd: overrides.onTurnEnd } : {}),
     ...(overrides.onClaimsRead !== undefined ? { onClaimsRead: overrides.onClaimsRead } : {}),
     env: (name) => (Object.hasOwn(a.settings, name) ? a.settings[name] : undefined),
@@ -1305,6 +1313,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
         now: () => new Date(now()), trace: () => {}, jevTimeoutMs: thresholds.JEV_TIMEOUT_MS,
         ...(config.bridgeAfterMs !== undefined ? { bridgeAfterMs: config.bridgeAfterMs } : {}),
         env: (name) => (Object.hasOwn(a.settings, name) ? a.settings[name] : undefined),
+        ...(consentApps.get(a.id) !== undefined ? { consentStore: consentApps.get(a.id)!.store } : {}),
       };
     },
   });

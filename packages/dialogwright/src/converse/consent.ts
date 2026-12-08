@@ -1,0 +1,155 @@
+import { RECORD_TEXT_CONSENT, type ActionSpec, type AgentBusiness } from './business/schema';
+import type { QuestionMap } from '../jev/types';
+import type { ConsentDraft, ConsentStatus } from '../texts/consent';
+
+/**
+ * The runtime's own record of a caller's answer about texts (decided 2026-12-07; docs/designs/2026-12-07-text-consent.md,
+ * "The voice and chat record"): `record_text_consent`, offered to the agent model where agent.yaml's `texts.consent.record`
+ * is on and the app has a consent store (TEXT_CONSENT record or required), on every turn with the caller's words, on a
+ * call and in a chat. The model calls it when the caller has just answered whether the business may text them, with
+ * `answer` (yes or no, as the caller gave it) and `number` (`caller` for the number they are calling from, or one they
+ * gave). The record itself is the runtime's, never the model's: `asked` is the line's last reply before the caller's
+ * words as the caller heard it (consentAsked), `answered` the caller's words of the turn as recognised, and the decision
+ * model reads them for whether the caller agreed (AGREES_TO_TEXTS). It is `granted` only where the model's answer is yes
+ * and the reading is at CONSENT_AT or above; anything else, a reading that failed or was late included, is `declined`,
+ * which counts as no consent. Where agent.yaml gives `texts.consent.say`, it is said word for word after a granted
+ * record, in the same reply, and kept in the record. The audit keeps a `consent` row (its id, the number by its last
+ * four), the trace the same; the number is kept whole only in the store.
+ */
+
+export { RECORD_TEXT_CONSENT };
+
+/** Its params: the caller's answer as the model heard it, and the number it is about. */
+export const CONSENT_ANSWER_PARAM = 'answer';
+export const CONSENT_NUMBER_PARAM = 'number';
+
+/** What the action is, for the model: what it is for and when, never words for a reply. */
+export const RECORD_TEXT_CONSENT_ABOUT = 'The line\'s own record of whether the caller agreed to be texted by the business, kept as proof of their answer. Call it in the same reply as soon as the caller has answered whether the business may text them, whether they said yes or no. The line keeps their answer with what they heard asked and their own words, so it records an answer they have just given, never one you assume. It is part of how the line works, so never mention it to the caller.';
+
+/** What `answer` is, for the model. */
+export const CONSENT_ANSWER_ABOUT = 'What the caller answered about being texted: yes or no.';
+
+/** What `number` is, for the model. */
+export const CONSENT_NUMBER_ABOUT = 'The number the caller was asked about being texted at: "caller" for the number they are calling from, or the number they gave, with its area code.';
+
+/**
+ * The decision model's question: whether the caller agreed to be texted, read from what the line last said as the caller
+ * heard it (`asked`) and what the caller said right after it (`answered`). The context and the goal only.
+ */
+export const AGREES_TO_TEXTS: QuestionMap = {
+  agreesToTexts: {
+    type: 'noul',
+    instructions: "Read asked and answered. asked is what a business's line (a phone call or a chat) last said to a caller, as the caller heard it, and answered is what the caller said right after it. Does the caller agree to be texted by the business?",
+    criteria: {
+      true: 'The caller agrees to receive texts from the business, or asks for them',
+      false: 'The caller declines texts, answers something else, or was not asked whether they may be texted',
+    },
+  },
+};
+
+/** The bar the decision model's reading must reach, with the model's yes, for a record to be granted. */
+export const CONSENT_AT = 0.7;
+
+/** Whether agent.yaml has the action on (`texts.consent.record: on`): in the gate, and offered where the app has a consent store. */
+export function textConsentOn(b: AgentBusiness): boolean {
+  return b.texts?.consent?.record === 'on';
+}
+
+/** The action for the gate, the audit and the trace: a lookup (never read back: it holds the caller's own words), `answer` kept and the number by its last four. */
+export function textConsentSpec(): ActionSpec {
+  return {
+    about: RECORD_TEXT_CONSENT_ABOUT,
+    kind: 'lookup',
+    params: {
+      [CONSENT_ANSWER_PARAM]: { type: 'choice', options: ['yes', 'no'], about: CONSENT_ANSWER_ABOUT },
+      [CONSENT_NUMBER_PARAM]: { type: 'phone', about: CONSENT_NUMBER_ABOUT },
+    },
+    audit: { [CONSENT_ANSWER_PARAM]: 'keep', [CONSENT_NUMBER_PARAM]: 'last4' },
+  } as ActionSpec;
+}
+
+/** A record's status: granted only where the model's answer is yes and the decision model read a yes at CONSENT_AT or above; else declined. */
+export function consentStatus(modelAnswer: string, reading: number | null): Extract<ConsentStatus, 'granted' | 'declined'> {
+  return modelAnswer === 'yes' && reading !== null && reading >= CONSENT_AT ? 'granted' : 'declined';
+}
+
+/** What the channel said the caller heard of the line's last reply (turn.ts Heard), as far as the record reads it. */
+export interface HeardOfReply {
+  text: string | null;
+  spokeBefore: boolean;
+  /** The text is the carrier's report of what played; else the channel's estimate. */
+  reported?: boolean;
+}
+
+/** The question as the record keeps it: the words, and on a call whether they are the carrier's report of what played, and whether the caller spoke before any of it. */
+export interface ConsentAsked {
+  text: string;
+  heardReported?: boolean;
+  spokeBefore?: true;
+}
+
+/**
+ * `asked`: the line's last reply before the caller's words, as they heard it. In a chat, the reply as shown (`sent`).
+ * On a call, what the carrier reported played where it reported it (`heardReported: true`); where no report came, the
+ * whole reply as sent (`heardReported: false`); and where the channel says the caller began speaking before the reply
+ * began, nothing (they heard none of it).
+ */
+export function consentAsked(channel: 'chat' | 'voice', sent: string, heard: HeardOfReply | undefined): ConsentAsked {
+  if (channel === 'chat') return { text: sent };
+  const reported = heard?.reported === true;
+  if (heard?.spokeBefore === true) return { text: '', heardReported: reported, spokeBefore: true };
+  if (reported) return { text: heard!.text ?? '', heardReported: true };
+  return { text: sent, heardReported: false };
+}
+
+/** What the record shows of how the answer was read, beside the words: the call, the turn, the model's answer, the reading (or why there is none), what was heard and the line said after it. */
+export interface ConsentReading {
+  callId: string;
+  turn: number;
+  modelAnswer: string;
+  /** The decision model's probability that the caller agreed; null where it failed or was late (`why`). */
+  reading: number | null;
+  why?: 'late' | 'error';
+  /** The line said after a granted record (texts.consent.say), as said. */
+  said?: string;
+}
+
+/** The record to keep, from the turn: the runtime's words asked and answered, never the model's. */
+export function consentDraftOf(o: { app: string; number: string; channel: 'chat' | 'voice'; asked: ConsentAsked; answered: string; read: ConsentReading }): ConsentDraft {
+  const { read, asked } = o;
+  return {
+    app: o.app,
+    number: o.number,
+    status: consentStatus(read.modelAnswer, read.reading),
+    source: o.channel === 'voice' ? 'voice' : 'chat',
+    asked: asked.text,
+    answered: o.answered,
+    evidence: {
+      callId: read.callId,
+      turn: read.turn,
+      modelAnswer: read.modelAnswer,
+      ...(read.reading !== null ? { reading: read.reading } : { readingFailed: read.why ?? 'error' }),
+      ...(asked.heardReported !== undefined ? { heardReported: asked.heardReported } : {}),
+      ...(asked.spokeBefore === true ? { spokeBefore: true } : {}),
+      ...(read.said !== undefined ? { said: read.said } : {}),
+    },
+  };
+}
+
+/** What the model is told once a record is kept: one short fact, with the line said after it where one was. */
+export function consentResult(status: 'granted' | 'declined', modelAnswer: string, said: string | undefined): string {
+  if (status === 'granted') return said === undefined ? 'Recorded: the caller agreed to texts.' : `Recorded: the caller agreed to texts. The line says this to them right after your words: "${said}"`;
+  return modelAnswer === 'yes' ? 'Recorded: no consent to texts. The line did not read the caller\'s words as a clear yes to being texted.' : 'Recorded: no consent to texts.';
+}
+
+/** What the model is told where the store could not keep the record: nothing was kept, so the business has no consent to text the number. */
+export const CONSENT_NOT_KEPT = 'Not recorded: the line could not keep the caller\'s answer about texts, so the business has no consent on record to text them.';
+
+/** The consent as the turn's trace keeps it: the record's id (null where it was not kept), its status, the number by its last four. */
+export interface ConsentTraceRecord {
+  id: string | null;
+  status: 'granted' | 'declined';
+  number: string;
+  /** The store could not keep it. */
+  failed?: true;
+}

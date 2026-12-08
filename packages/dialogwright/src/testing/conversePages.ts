@@ -2,6 +2,7 @@ import { converseAppPolicy, type ConverseApp } from '../converse/app';
 import type { ActionSpec, AgentBusiness } from '../converse/business/schema';
 import { END_CALL, LOOK_UP, UNANSWERED_QUESTION, TEXT_MAX, TRANSFER_CALL, TRANSFER_LINE } from '../converse/business/schema';
 import { ASK_AGAIN_AT, askAgainAt, GAP_QUESTION_PARAM, unansweredQuestionOffered, unansweredQuestionSpec } from '../converse/gaps';
+import { CONSENT_ANSWER_PARAM, CONSENT_AT, CONSENT_NUMBER_PARAM, RECORD_TEXT_CONSENT, textConsentOn, textConsentSpec } from '../converse/consent';
 import { LOOK_UP_AT, lookUpSpec, QUESTION_PARAM } from '../converse/knowledge';
 import { hasJourneys } from '../converse/journeys';
 import { confirmedFields, CALLER, gatedActions, NO_LOOKUPS } from '../converse/policy';
@@ -304,6 +305,25 @@ function unansweredQuestionCardLine(b: AgentBusiness): string {
   return `- ${code(UNANSWERED_QUESTION)} is the runtime's own action, offered to the agent model on every turn, on a call and in a chat, in every journey and at the root (\`gaps.note\`: on)${hasJourneys(b) ? ', but never on an unclear turn, whose words are no question the business could not answer' : ''}: it records a question the caller asked that neither the business information nor a lookup on the call answered in full, for the business to review (\`pnpm kb:gaps\` and the console), and changes nothing. It is a lookup, open to every caller, with no rules and never confirmed. Its one param, ${code(GAP_QUESTION_PARAM)}, the question in general terms, is recorded ${recordedWords(unansweredQuestionSpec(b), GAP_QUESTION_PARAM)} (\`gaps.audit\`), with what each of the turn's lookups found (its outcome and topic) and the journey the call is in (audited as \`converse_gap_note\`, and in the trace). Nothing is said by it and nothing of it is passed on during the call: it is no callback. ${askAgainSentence(b)} The agent model is told only that it was recorded.`;
 }
 
+/**
+ * What the card says of the runtime's record_text_consent (decided 2026-12-07), where agent.yaml turns it on (nothing
+ * otherwise): when it is offered, what the runtime records and how it decides the status, the say line word for word, what
+ * is recorded where, and that the gate holds no rule for it.
+ */
+function textConsentCardLines(b: AgentBusiness): string[] {
+  if (!textConsentOn(b)) return [];
+  const spec = textConsentSpec();
+  const say = b.texts?.consent?.say;
+  return [
+    `- ${code(RECORD_TEXT_CONSENT)} is the runtime's own action (\`texts.consent.record\`: on), offered to the agent model on every turn with the caller's words (never on a silence), on a call and in a chat, in every journey and at the root, where the app has a consent store (\`TEXT_CONSENT\` record or required; with it off, it is not offered, and one called anyway is refused as not offered and audited). The agent model calls it when the caller has just answered whether the business may text them, with ${code(CONSENT_ANSWER_PARAM)} (yes or no), recorded ${recordedWords(spec, CONSENT_ANSWER_PARAM)}, and ${code(CONSENT_NUMBER_PARAM)} (a phone: \`caller\` is the number calling), recorded ${recordedWords(spec, CONSENT_NUMBER_PARAM)}. It is a lookup, open to every caller, with no rules and never read back: it records the caller's own words.`,
+    `- The record is the runtime's, never the agent model's: the words asked are the line's last reply before the caller's words, as the caller heard it (on a call, what the carrier reported played, else the whole reply as sent, which the record marks; in a chat, the reply as shown), and the words answered are the caller's own, as recognised. The decision model (not the agent model) is sent those two and asked whether the caller agreed to be texted; the record is granted only where the agent model's answer is yes and that reading is at ${CONSENT_AT} or above, and declined otherwise (a reading that fails or is late included), which counts as no consent. The consent store keeps it whole (the number, the words, the readings) in its hash chain; the audit keeps a \`consent\` row (the record's id, the number by its last four) and the trace the same, never the words.`,
+    say === undefined
+      ? '- Nothing is said by it (`texts.consent.say` is not given). The agent model is told one short fact: whether consent was recorded.'
+      : `- After a record granted, \`texts.consent.say\` is said word for word, after the agent model's own words of that round and in the same reply, and kept in the record: "${cell(say.en)}". The agent model is told one short fact, with that line where it was said.`,
+    `- Written beside a reply with no other call (but ${code(UNANSWERED_QUESTION)}), it is taken as a note is: ${askAgainAt(b) === null ? 'the agent model is not asked again for it (`gaps.askAgainAt`: off)' : `the agent model is asked once more only where the decision model reads that reply as only saying the line will check, at ${askAgainAt(b)} or above (\`gaps.askAgainAt\`)`}. A store that cannot keep the record keeps nothing: the agent model is told so, nothing is said of it, and the audit's \`consent\` row is marked failed (the sender then finds no consent for the number).`,
+  ];
+}
+
 /** A line's own words in the web chat, where it has them (agent.yaml's `chat` on a line), after its words on a call. */
 /**
  * What the card says of the runtime's transfer_call, where agent.yaml names a transfer number (none otherwise): when it is
@@ -406,6 +426,7 @@ export function conversePolicyCardText(app: ConverseApp): string {
     `- ${code(END_CALL)} is the runtime's own action, offered to the model on every call: it ends the call on the model's own goodbye (the closing line where the model writes none), and changes nothing. The first ${code(END_CALL)} after a read-back the caller did not confirm (turned down, spoken over or not read) is refused and audited, and the call goes on: a goodbye written with it has been said, and the agent model is told the change was never done and to ask whether the caller still wants it, unless they have said they do not. Any later ${code(END_CALL)} in that turn is refused too, and the caller's next turn decides: there, the next ${code(END_CALL)} ends the call. No change is kept where the decision model reads that the caller withdrew it (in their answer to the read-back, or on a later turn), or once the journey no longer offers its action.`,
     ...transferCardLines(b),
     unansweredQuestionCardLine(b),
+    ...textConsentCardLines(b),
     '',
     '## What a model is sent and what is recorded',
     '',
@@ -498,6 +519,7 @@ export function converseAppMapText(app: ConverseApp): string {
   if (b.transfer !== undefined) lines.push(`  ${nodeId('a', TRANSFER_CALL)}(${mermaidLabel(TRANSFER_CALL, 'puts the call through to a person')})`);
   if (app.knowledge !== undefined) lines.push(`  ${nodeId('a', LOOK_UP)}(${mermaidLabel(LOOK_UP, 'looks a question up in the knowledge base')})`);
   if (unansweredQuestionOffered(b)) lines.push(`  ${nodeId('a', UNANSWERED_QUESTION)}(${mermaidLabel(UNANSWERED_QUESTION, 'records a question the business could not answer')})`);
+  if (textConsentOn(b)) lines.push(`  ${nodeId('a', RECORD_TEXT_CONSENT)}(${mermaidLabel(RECORD_TEXT_CONSENT, 'records the caller\'s answer about texts')})`);
   for (const [name, spec] of Object.entries(b.actions)) {
     for (const [p, s] of Object.entries(spec.params)) if (s.type === 'slot' && s.from !== undefined && names.includes(s.from)) lines.push(`  ${nodeId('a', s.from)} -->|${mermaidLabel(p).slice(1, -1)}| ${nodeId('a', name)}`);
     for (const t of spec.then ?? []) lines.push(`  ${nodeId('a', name)} ==>|"then, after the yes"| ${nodeId('a', t)}`);
