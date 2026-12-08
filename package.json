@@ -30,6 +30,8 @@
     "kb:gaps": "pnpm --filter @dialogwright/kb-author kb:gaps",
     "kb:tables": "pnpm --filter @dialogwright/kb-author kb:tables",
     "audit:verify": "tsx packages/dialogwright/src/define/cli.ts audit:verify",
+    "consent:verify": "tsx packages/dialogwright/src/define/cli.ts consent:verify",
+    "consent:show": "tsx packages/dialogwright/src/define/cli.ts consent:show",
     "diagnose": "tsx packages/dialogwright/src/define/cli.ts diagnose",
     "configure": "tsx packages/dialogwright/src/define/cli.ts configure",
     "start": "tsx packages/dialogwright/src/define/cli.ts start",

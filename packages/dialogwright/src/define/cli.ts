@@ -38,6 +38,7 @@ import { formatProblem, type Problem } from './problems';
  *   dialogwright eval:rejudge <results dir> ...   (../eval/rejudge.ts: stored calls judged again)
  *   dialogwright configure | start | serve | diagnose | service | fallback | console:link   (../server: running an app, or a host file's apps)
  *   dialogwright audit:verify [dir | postgres://...] (../audit/verifyCli.ts: each audit day file's hash chain, or the audit in Postgres)
+ *   dialogwright consent:verify [dir] | consent:show <number> [--app id] [--dir dir]   (../texts/consentCli.ts: the text consent records' hash chains, and one number's records)
  *   dialogwright help
  *
  * `check` checks each app folder `dir` (a folder with app.yaml): see ./check.ts for what that is. One line
@@ -81,6 +82,8 @@ export const COMMANDS: readonly (readonly [name: string, summary: string])[] = [
   ['fallback', 'the document a carrier plays when it cannot reach the server'],
   ['console:link', 'a new one-time sign-in link for the console (CONSOLE_AUTH=token)'],
   ['audit:verify', "each audit day file's hash chain, or the audit in Postgres (a postgres:// URL); exit 1 at the first break"],
+  ['consent:verify', "each app's text consent day files' hash chains (TEXT_CONSENT_DIR, or a folder named); exit 1 at the first break"],
+  ['consent:show', "every text consent record for one number, oldest first, its chain checked (prints the number whole: a local command only)"],
   ['kb:model', 'download the pinned embedding model, checking its SHA-256'],
   ['kb:index', "write a knowledge base's vector index after its topics change"],
   ['kb:bakeoff', 'compare the retrievers on paraphrases offline'],
@@ -138,6 +141,8 @@ export const USAGE = [
   '  the check after speaking\'s question sets measured on replies a person labelled (cases from dialogwright eval --claims-cases), the decision model recorded into a cassette beside the labels (refused in CI); --replay reads it alone (dialogwright converse:claims-eval --help)',
   '       dialogwright eval <app dir> --personas <file> [--runs N] [--caller <model>] [--judge <model>] [--budget <usd>] [--out <dir>] [--port N] [--parallel N] [--allow-unpriced]',
   '  simulated callers over the chat wire, a model playing each persona and a model judging the call, one summary (refused in CI; dialogwright eval --help)',
+  '       dialogwright consent:verify [dir]   |   dialogwright consent:show <number> [--app id] [--dir dir]',
+  '  the text consent records (TEXT_CONSENT_DIR, from the environment or ENV_FILE): their hash chains, and one number\'s records (shown whole: a local command only)',
   '       dialogwright configure | start | serve | diagnose | service | fallback | console:link | audit:verify [options]',
   '  running an app: each prints its own usage; dialogwright help lists every command',
 ].join('\n');
@@ -161,6 +166,8 @@ const PROCESS_COMMANDS: Readonly<Record<string, () => Promise<(argv: readonly st
     const { main: verify } = await import('../audit/verifyCli');
     return (argv) => verify([...argv]);
   },
+  'consent:verify': async () => (await import('../texts/consentCli')).commandLine('consent:verify'),
+  'consent:show': async () => (await import('../texts/consentCli')).commandLine('consent:show'),
 };
 
 export interface Io {
