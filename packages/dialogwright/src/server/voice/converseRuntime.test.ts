@@ -8,7 +8,7 @@ import type { ConverseApp } from '../../converse/app';
 import type { ConverseModel, ModelEvent, ModelRequest } from '../../converse/model/types';
 import { policyOf } from '../../converse/policy';
 import { newConverseState } from '../../converse/state';
-import { BRIDGE_AFTER_MS, CUT_IN_NOTE, READ_BACK_HEARD_AT, UNHEARD_NOTE, type ConverseDeps } from '../../converse/turn';
+import { BRIDGE_AFTER_MS, CUT_IN_NOTE, PLAYS_ON_NOTE, READ_BACK_HEARD_AT, UNHEARD_NOTE, type ConverseDeps } from '../../converse/turn';
 import { textEstimateMs } from '../../channel/playbackEstimate';
 import { DEFAULT_MIN_SPEECH_MS } from '../../channel/voiceProviders';
 import type { ConverseTraceRecord } from '../../converse/trace';
@@ -519,6 +519,70 @@ describe('the converse voice runtime: the caller heard speaking, speech or a bli
     await playedThenAnswered(h, readBack, blip);
     expect(h.booked).toEqual([]);
     expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: true, chars: 0 });
+  });
+});
+
+describe('the converse voice runtime: a reply the caller spoke before that plays on after their words (a live call, 2026-12-08)', () => {
+  const SAID = 'Got it, that is added.';
+  /** On Telnyx: the greeting played; the caller's words `first` give a reply whose first sentence goes out, then it waits (the late final comes). */
+  async function toReplySent(h: ReturnType<typeof harness>, stopBeforeReply: boolean): Promise<{ first: Promise<void> }> {
+    await h.rt.open(h.entry, { callerNumber: null, provider: 'telnyx' }, h.io);
+    h.event({ kind: 'playback', state: 'started' });
+    h.event({ kind: 'playback', state: 'finished', text: GREETING });
+    h.event({ kind: 'playback', state: 'finished' });
+    h.event({ kind: 'caller', speaking: true });
+    await h.settle(400);
+    if (stopBeforeReply) h.event({ kind: 'caller', speaking: false });
+    const first = h.prompt('yes');
+    await h.settle(10);
+    expect(h.said().at(-1)!.token.trim()).toBe(SAID);
+    // Wrapped: an async function returning the turn's promise would wait on it.
+    return { first };
+  }
+  const model = (): ReturnType<typeof gatedModel> => gatedModel([[text(`${SAID} `), text('And'), 'hang'], [text('Anything else?'), done()]]);
+  const lastUserOf = (m: ReturnType<typeof gatedModel>): string => JSON.stringify(m.requests.at(-1)!.messages);
+
+  it('sent after the caller had stopped, and not cut: the next turn keeps it as said, with what it is, and is told no other', async () => {
+    const m = model();
+    const h = harness({ model: m, provider: 'telnyx' });
+    const { first } = await toReplySent(h, true);
+    // The rest of the caller's words, a late final, before the reply began to play.
+    await h.settle(600);
+    const second = h.prompt('right?');
+    await h.settle(100);
+    await first;
+    await second;
+    expect(h.traces.at(-1)!.heard).toEqual({ cutIn: false, spokeBefore: true, chars: SAID.length + 1, playsOn: true });
+    expect(lastUserOf(m)).toContain(`${SAID}${PLAYS_ON_NOTE}`.replace(/"/g, '\\"'));
+    expect(lastUserOf(m)).not.toContain(UNHEARD_NOTE);
+  });
+
+  it('the caller still speaking as their late words come: not known to play on, so heard as none of it, as before', async () => {
+    const m = model();
+    const h = harness({ model: m, provider: 'telnyx' });
+    const { first } = await toReplySent(h, false);
+    await h.settle(600);
+    const second = h.prompt('right?');
+    await h.settle(100);
+    await first;
+    await second;
+    expect(h.traces.at(-1)!.heard).toEqual({ cutIn: false, spokeBefore: true, chars: 0 });
+    expect(lastUserOf(m)).toContain(UNHEARD_NOTE);
+  });
+
+  it('the caller stopping only after the reply went out: heard as none of it, as before', async () => {
+    const m = model();
+    const h = harness({ model: m, provider: 'telnyx' });
+    const { first } = await toReplySent(h, false);
+    await h.settle(200);
+    h.event({ kind: 'caller', speaking: false });
+    await h.settle(400);
+    const second = h.prompt('right?');
+    await h.settle(100);
+    await first;
+    await second;
+    expect(h.traces.at(-1)!.heard).toMatchObject({ spokeBefore: true, chars: 0 });
+    expect(h.traces.at(-1)!.heard).not.toHaveProperty('playsOn');
   });
 });
 

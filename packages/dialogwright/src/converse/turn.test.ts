@@ -17,7 +17,7 @@ import { fakeCalendar } from './sources/calendar';
 import { businessZone, newConverseState, type ConverseState } from './state';
 import type { ConverseTraceRecord } from './trace';
 import { memoryConsentStore, type ConsentStore } from '../texts/consent';
-import { BRIDGE_AFTER_MS, confirmedHashFor, ConverseTurnError, converseTurn, CUT_IN_NOTE, MAX_ROUNDS, readBackHeard, UNHEARD_NOTE, type ConverseDeps, type Heard, type Input, type Out } from './turn';
+import { BRIDGE_AFTER_MS, confirmedHashFor, ConverseTurnError, converseTurn, CUT_IN_NOTE, MAX_ROUNDS, PLAYS_ON_NOTE, readBackHeard, UNHEARD_NOTE, type ConverseDeps, type Heard, type Input, type Out } from './turn';
 
 /**
  * The conversation loop: the model's replies streamed in sentences, its calls checked and put to the
@@ -4194,7 +4194,7 @@ describe('converseTurn: what the caller heard', () => {
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'Anything Friday?' });
     s = await h.run(s, { kind: 'text', text: 'wait', heard });
-    expect(h.traces.at(-1)!.heard).toEqual({ cutIn: heard.cutIn, spokeBefore: heard.spokeBefore, chars: heard.text === null ? null : heard.text.length });
+    expect(h.traces.at(-1)!.heard).toEqual({ cutIn: heard.cutIn, spokeBefore: heard.spokeBefore, chars: heard.text === null ? null : heard.text.length, ...(heard.playsOn === true ? { playsOn: true } : {}) });
     return s;
   }
 
@@ -4205,6 +4205,17 @@ describe('converseTurn: what the caller heard', () => {
     expect((await overReply({ cutIn: false, text: null, spokeBefore: true })).messages[2]).toEqual({ role: 'assistant', content: [{ type: 'text', text: '[The caller spoke before hearing this.]' }] });
     // Neither: the reply stands as it was.
     expect((await overReply({ cutIn: false, text: REPLY, spokeBefore: false })).messages[2]).toEqual({ role: 'assistant', content: [{ type: 'text', text: REPLY }] });
+  });
+
+  it('a reply the caller spoke before that plays on to them after their words stands, with what it is (a live call, 2026-12-08)', async () => {
+    const s = await overReply({ cutIn: false, text: REPLY, spokeBefore: true, playsOn: true });
+    expect(s.messages[2]).toEqual({ role: 'assistant', content: [{ type: 'text', text: `${REPLY}${PLAYS_ON_NOTE}` }] });
+    expect(PLAYS_ON_NOTE).toBe(' [The caller said what follows before hearing this; it plays to them now, before your reply.]');
+    expect(JSON.stringify(s.messages)).not.toContain(UNHEARD_NOTE);
+  });
+
+  it('a read-back that plays on after words said before it is still not heard for their answer', () => {
+    expect(readBackHeard('Is that right?', { cutIn: false, text: 'Is that right?', spokeBefore: true, playsOn: true })).toBe(false);
   });
 
   it('a read-back\'s answered result holds the caller\'s words, opened as now or as in a conversation saved before 2026-11-25', async () => {

@@ -215,6 +215,12 @@ export interface Heard {
   text: string | null;
   /** The caller began speaking before the last reply began to play. */
   spokeBefore: boolean;
+  /**
+   * The last reply, which they spoke before, went out after they had stopped speaking and nothing cut it: it plays on to
+   * them after their words, before the next reply (a carrier that reports its playback, which plays what it was sent
+   * unless the caller speaks over it). `text` is then the whole reply. Absent: not known to.
+   */
+  playsOn?: boolean;
   /** `text` is the carrier's report of what played (Twilio's interrupt, Telnyx's playback events), not the channel's estimate. Absent: not known to be. */
   reported?: boolean;
 }
@@ -250,6 +256,13 @@ export const CUT_IN_NOTE = ' [The caller cut in here.]';
 
 /** Stands for a reply the caller heard none of (they spoke before it, or over it before a word of it played). */
 export const UNHEARD_NOTE = '[The caller spoke before hearing this.]';
+
+/**
+ * After a reply the caller spoke before, but that plays on to them after their words (Heard.playsOn): they hear it, so it
+ * stands, and the model is not led to say it again. A live call (2026-12-08): told the caller heard none of "that's added",
+ * which played on after their words, the model said it again.
+ */
+export const PLAYS_ON_NOTE = ' [The caller said what follows before hearing this; it plays to them now, before your reply.]';
 
 /**
  * Whether the caller heard a read-back enough for their answer to confirm it: where the channel says nothing
@@ -2341,7 +2354,8 @@ function applyHeard(st: ConverseState, heard: Heard): void {
     while (at >= 0 && msg.content[at]!.type !== 'text') at--;
     if (at < 0) continue;
     const part = heard.text ?? '';
-    msg.content[at] = { type: 'text', text: heard.cutIn && part.trim() !== '' ? `${part}${CUT_IN_NOTE}` : UNHEARD_NOTE };
+    const said = (msg.content[at] as { text: string }).text;
+    msg.content[at] = { type: 'text', text: heard.cutIn && part.trim() !== '' ? `${part}${CUT_IN_NOTE}` : heard.playsOn === true && !heard.cutIn ? `${said}${PLAYS_ON_NOTE}` : UNHEARD_NOTE };
     return;
   }
 }
@@ -2489,7 +2503,7 @@ function traceRecordOf(t: Turn, input: Input, now: Date): { record: ConverseTrac
     ...(t.recalled === true ? { recalled: true as const } : {}),
     ...(t.recallFailed !== undefined ? { recallFailed: t.recallFailed } : {}),
     ...(input.kind !== 'start' && input.ignored !== undefined && input.ignored.length > 0 ? { ignored: [...input.ignored] } : {}),
-    ...(input.kind === 'text' && input.heard !== undefined ? { heard: { cutIn: input.heard.cutIn, spokeBefore: input.heard.spokeBefore, chars: input.heard.text === null ? null : input.heard.text.length } } : {}),
+    ...(input.kind === 'text' && input.heard !== undefined ? { heard: { cutIn: input.heard.cutIn, spokeBefore: input.heard.spokeBefore, chars: input.heard.text === null ? null : input.heard.text.length, ...(input.heard.playsOn === true ? { playsOn: true } : {}) } } : {}),
   };
   return { record, scrubbed };
 }

@@ -223,6 +223,8 @@ interface Live {
   speechSigns: number;
   /** When the caller was last heard beginning to speak (Telnyx's clientSpeaking on), while they are; null: not speaking. */
   speakingSince: number | null;
+  /** When the caller was last heard to stop speaking (Telnyx's clientSpeaking off); null: never yet. */
+  stoppedAt: number | null;
   /** The caller heard speaking whose run has not yet lasted MIN_SPEECH_MS (a blip, unless it does or words come); null: none. */
   unsure: Unsure | null;
 }
@@ -387,7 +389,7 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
   const liveOf = (e: ConverseCallEntry): Live => {
     let l = lives.get(e.callSid);
     if (l === undefined) {
-      l = { io: null, running: null, reply: null, speechAt: null, agentSpeaking: false, reports: false, unmasked: false, correction: null, generation: 0, scrubs: [], ignored: [], run: null, prevRun: null, callerSpeaking: false, sentLines: [], silenceTimer: null, silences: 0, entry: e, speechSigns: 0, speakingSince: null, unsure: null };
+      l = { io: null, running: null, reply: null, speechAt: null, agentSpeaking: false, reports: false, unmasked: false, correction: null, generation: 0, scrubs: [], ignored: [], run: null, prevRun: null, callerSpeaking: false, sentLines: [], silenceTimer: null, silences: 0, entry: e, speechSigns: 0, speakingSince: null, stoppedAt: null, unsure: null };
       lives.set(e.callSid, l);
     }
     l.entry = e;
@@ -464,6 +466,16 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
     c.settled();
   };
 
+  /**
+   * Whether the reply plays on to the caller after their words: the carrier reports its playback, the reply sent a line,
+   * nothing cut it, and the caller is not speaking and had stopped before its first line went out (a live call,
+   * 2026-12-08: a reply sent 600 ms after the caller stopped, as a late final of theirs came, played in full).
+   */
+  const playsOn = (l: Live, r: Reply): boolean => {
+    const first = r.frames[0]?.at;
+    return l.reports && first !== undefined && !r.cutIn && r.interrupted === null && !l.callerSpeaking && l.unsure === null && l.stoppedAt !== null && l.stoppedAt <= first;
+  };
+
   /** What the caller heard of the line's last reply as they finished speaking (`atMs`), or undefined where there is no reply. */
   const heardOf = (l: Live, atMs: number): Heard | undefined => {
     const r = l.reply;
@@ -472,6 +484,9 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
     const first = r.frames[0]?.at;
     // Where the carrier reports its playback, the caller spoke before the reply unless it reported the reply begun first.
     const spokeBefore = first === undefined || (l.reports ? !r.began : l.speechAt !== null && l.speechAt < first);
+    // A reply they spoke before that went out once they had stopped, with nothing cutting it, plays on to them after their
+    // words (a carrier that reports its playback plays what it was sent unless the caller speaks over it): it is heard.
+    if (spokeBefore && playsOn(l, r)) return { cutIn: false, text: r.frames.map((f) => f.text).join(''), spokeBefore, playsOn: true, reported: false };
     const text = r.interrupted ?? (l.reports ? r.played : estimatedHeard(r, l.speechAt ?? atMs));
     // The carrier's own account of what played (Twilio's interrupt, Telnyx's playback reports), not the channel's estimate: a consent record says which.
     return { cutIn: r.cutIn, text, spokeBefore, reported: r.interrupted !== null || l.reports };
@@ -1131,6 +1146,7 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       if (ev.kind === 'caller') {
         l.callerSpeaking = ev.speaking;
         l.speakingSince = ev.speaking ? now() : null;
+        if (!ev.speaking) l.stoppedAt = now();
         if (ev.speaking) speechSign(l);
         // No silence while the caller is heard speaking; it starts again when they stop.
         armSilence(entry, l);

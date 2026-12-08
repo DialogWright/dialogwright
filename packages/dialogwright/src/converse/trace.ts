@@ -203,10 +203,11 @@ export interface ConverseTraceRecord {
   recallFailed?: 'error' | 'timeout';
   /**
    * What the channel said the caller heard of the line's last reply, given with their words: whether they cut
-   * in, whether they spoke before it began, and how many characters of it they heard (null: unknown). Never
+   * in, whether they spoke before it began, and how many characters of it they heard (null: unknown), and whether a
+   * reply they spoke before plays on to them after their words (Heard.playsOn; chars then its whole length). Never
    * the words themselves.
    */
-  heard?: { cutIn: boolean; spokeBefore: boolean; chars: number | null };
+  heard?: { cutIn: boolean; spokeBefore: boolean; chars: number | null; playsOn?: true };
   /**
    * On a call: the caller's speech the channel ignored before this turn because it began while a held read-back played,
    * each utterance by its length in characters. Never the words themselves.
