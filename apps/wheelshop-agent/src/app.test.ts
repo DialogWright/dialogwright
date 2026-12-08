@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { APP_DIR, wheelshop } from './app';
 
 /** The label every text the shop sends carries before its words (SHOP_TEXTS.label). */
-const L = 'DialogWright test line: ';
+const L = 'DialogWright: ';
 
 /**
  * Example Wheel Works on the converse runtime: a conversation run turn by turn on the app's own agent.yaml,

@@ -27,7 +27,7 @@ const REQUEST = { name: 'Jordan Lee', vehicle: '2020 BMW 3 Series', wheels: 'one
 /** The page's forms, as a test draws them. */
 const FORMS = { action: '/wheelshop-agent/shop/quote', withdraw: '/wheelshop-agent/shop/withdraw', token: () => 't' };
 /** The label every text the shop sends carries before its words (SHOP_TEXTS.label). */
-const L = 'DialogWright test line: ';
+const L = 'DialogWright: ';
 const QUOTE_TEXT = 'Your quote for the wheel on your 2020 BMW 3 Series is $180. We can take it Thursday, Nov 12, morning window, dropped off by 8 AM. Reply CONFIRM to book it, or STOP to opt out.';
 
 const dirs: string[] = [];

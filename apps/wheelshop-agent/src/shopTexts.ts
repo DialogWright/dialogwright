@@ -7,10 +7,11 @@
  */
 export const SHOP_TEXTS = {
   // Put before every text the shop sends (shop.ts deliver), to the caller and to the shop's phone alike: the demo's
-  // texts go out under its owner's sole-proprietor registration as a development and test line, so each says so,
-  // and the words after it name no other business (the carriers' 10DLC review: the brand on file must be who the
-  // texts come from, code 710; decided 2026-11-30 and 2026-12-03). A real shop's line sets it to its own name.
-  label: 'DialogWright test line',
+  // texts go out under its owner's sole-proprietor registration, so each names the brand on file, and the words
+  // after it name no other business (the carriers' 10DLC review: the brand on file must be who the texts come from,
+  // code 710; decided 2026-11-30 and 2026-12-03). Not "test line": a reviewer read it as a number not in production
+  // (decided 2026-12-08). A real shop's line sets it to its own name.
+  label: 'DialogWright',
   // To the caller, once the request is confirmed and only with their yes to being texted (the gate's rule on
   // send_photo_request). The first text to a number is the opt-in's confirmation: how often, the rates, HELP and
   // STOP, as the carriers' 10DLC rules ask (assumption: the owner corrects these; the carrier answers STOP itself).
