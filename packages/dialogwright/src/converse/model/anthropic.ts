@@ -14,6 +14,7 @@ const blockOf = (c: ModelContent): Record<string, unknown> =>
 
 /** The Messages API body for a request (no key in it); the effort as `output_config.effort`, minimal (which the API does not have) as low. */
 export function anthropicBody(model: string, req: ModelRequest): Record<string, unknown> {
+  if (req.effort === 'off') throw new Error('effort off is for an OpenRouter model only, not anthropic: write minimal');
   return {
     ...(req.effort !== undefined ? { output_config: { effort: req.effort === 'minimal' ? 'low' : req.effort } } : {}),
     model,

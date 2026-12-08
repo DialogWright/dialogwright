@@ -29,11 +29,15 @@ const URLS: Record<OpenAiCompatProvider, string> = { inception: KNOWN.inception.
 
 /**
  * The reasoning effort in the provider's own form: Inception's `reasoning_effort` (its least is `instant`, which
- * `minimal` names), Meta's `reasoning_effort` (minimal is its own), OpenRouter's `reasoning.effort`. Nothing
- * where the request names none.
+ * `minimal` names), Meta's `reasoning_effort` (minimal is its own), OpenRouter's `reasoning.effort` (`off` as its
+ * none, OpenRouter's alone). Nothing where the request names none.
  */
 function effortOf(provider: OpenAiCompatProvider, req: ModelRequest): Record<string, unknown> {
   if (req.effort === undefined) return {};
+  if (req.effort === 'off') {
+    if (provider !== 'openrouter') throw new Error(`effort off is for an OpenRouter model only, not ${provider}: write minimal`);
+    return { reasoning: { effort: 'none' } };
+  }
   if (provider === 'inception') return { reasoning_effort: req.effort === 'minimal' ? 'instant' : req.effort };
   return provider === 'meta' ? { reasoning_effort: req.effort } : { reasoning: { effort: req.effort } };
 }

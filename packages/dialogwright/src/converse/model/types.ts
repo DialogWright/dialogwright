@@ -31,8 +31,14 @@ export interface ModelRequest {
   effort?: ModelEffort;
 }
 
-/** The reasoning efforts agent.yaml may name. */
-export const MODEL_EFFORTS = ['minimal', 'low', 'medium', 'high'] as const;
+/**
+ * The reasoning efforts agent.yaml may name. `off`: no reasoning at all, for an OpenRouter model only (its
+ * `reasoning.effort` none; a hybrid model reasons at minimal, and its first word waits on it): decided 2026-12-08.
+ */
+export const MODEL_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high'] as const;
+
+/** The providers that take effort `off` (a model asked with it elsewhere is refused). */
+export const EFFORT_OFF_PROVIDERS = ['openrouter'] as const;
 export type ModelEffort = (typeof MODEL_EFFORTS)[number];
 
 export type ModelEvent =

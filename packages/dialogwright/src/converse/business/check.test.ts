@@ -113,6 +113,18 @@ describe('journeys', () => {
     expect(problemsOf(base + 'routing:\n  switchAt: 0.9\n')).toEqual([]);
   });
 
+  it('effort off (no reasoning) is refused for a model not on OpenRouter, and taken for one on OpenRouter', () => {
+    const model = '  default: anthropic:claude-haiku-5-5\n';
+    expect(base).toContain(model);
+    const p = only(base.replace(model, `${model}  effort: off\n`));
+    expect(p.path).toBe('model.effort');
+    expect(p.fix).toMatch(/write minimal/);
+    expect(only(base.replace(model, '  default: meta:muse-ember-1.0\n  effort: off\n')).path).toBe('model.effort');
+    const onOpenRouter = base.replace(model, '  default: openrouter:vendor/model@host\n  effort: off\n');
+    expect(problemsOf(onOpenRouter)).toEqual([]);
+    expect(agentBusinessProblems(onOpenRouter).value!.model.effort).toBe('off');
+  });
+
   it('a backup request (model.hedgeAfterMs) not below half of model.timeoutMs is refused; below it, or absent, is not', () => {
     const model = '  default: anthropic:claude-haiku-5-5\n';
     expect(base).toContain(model);

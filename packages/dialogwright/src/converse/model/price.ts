@@ -23,6 +23,9 @@ const PRICES = new Map<string, ModelPrice>([
   // OpenRouter's own listing (api/v1/models, and a model's endpoints for the host a spec pins).
   ['openrouter:openai/gpt-6-luna', { input: 0.1, output: 0.5, source: 'openrouter.ai/api/v1/models, read 2026-11-11' }],
   ['openrouter:google/gemini-3.8-flash', { input: 0.825, output: 4.125, source: 'openrouter.ai/api/v1/models, read 2026-11-11' }],
+  // DeepSeek V4.1 Flash on one host (data_collection deny): Wafer's US endpoint (mxfp4), and DeepInfra's dearest fp8 endpoint (priority), as OpenRouter may pick any of DeepInfra's.
+  ['openrouter:deepseek/deepseek-v4.1-flash@wafer', { input: 0.0503, output: 0.48, source: 'openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints, Wafer wafer/us, read 2026-12-08' }],
+  ['openrouter:deepseek/deepseek-v4.1-flash@deepinfra', { input: 0.21, output: 0.63, source: 'openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash/endpoints, DeepInfra deepinfra/fp8/priority (its dearest), read 2026-12-08' }],
   ['openrouter:openai/gpt-oss-120b@groq', { input: 0.15, output: 0.6, source: 'openrouter.ai/api/v1/models/openai/gpt-oss-120b/endpoints, its Groq endpoint, read 2026-11-11' }],
 ]);
 

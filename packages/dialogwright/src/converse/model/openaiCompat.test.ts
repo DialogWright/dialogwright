@@ -66,6 +66,17 @@ describe('openAiCompatModel', () => {
     const bodies = f.calls.map((c) => JSON.parse(String(c.init.body)) as Record<string, unknown>);
     expect(bodies.map((b) => [b.reasoning_effort, b.reasoning])).toEqual([['instant', undefined], ['low', undefined], [undefined, { effort: 'minimal' }], [undefined, undefined]]);
   });
+  it('sends effort off as OpenRouter\'s reasoning.effort none, and refuses it for another provider before asking', async () => {
+    const f = stubFetch(toolStream);
+    await collect(openAiCompatModel({ provider: 'openrouter', model: 'vendor/model', apiKey: KEY, fetch: f.fetch }).stream({ ...req, effort: 'off' }, ctl()));
+    expect((JSON.parse(String(f.calls[0]!.init.body)) as Record<string, unknown>).reasoning).toEqual({ effort: 'none' });
+    for (const provider of ['meta', 'inception'] as const) {
+      const g = stubFetch(toolStream);
+      const events = await collect(openAiCompatModel({ provider, model: 'm', apiKey: KEY, fetch: g.fetch }).stream({ ...req, effort: 'off' }, ctl())).catch((e: unknown) => [{ thrown: String(e) }]);
+      expect(g.calls).toHaveLength(0);
+      expect(JSON.stringify(events)).toMatch(/OpenRouter model only/);
+    }
+  });
   it('asks OpenRouter for providers that collect no data, and only the hosts a spec pins (no fallback to others)', async () => {
     const f = stubFetch(toolStream);
     await collect(openAiCompatModel({ provider: 'openrouter', model: 'vendor/model', apiKey: KEY, fetch: f.fetch }).stream(req, ctl()));

@@ -757,9 +757,10 @@
           "maximum": 9007199254740991
         },
         "effort": {
-          "description": "How hard the model reasons: minimal, low, medium or high, sent in each provider's own form (Inception's reasoning_effort, where minimal is its instant; Meta's reasoning_effort; OpenRouter's reasoning.effort; Anthropic's output_config.effort, where minimal is low). Default: the provider's own.",
+          "description": "How hard the model reasons: off, minimal, low, medium or high, sent in each provider's own form (Inception's reasoning_effort, where minimal is its instant; Meta's reasoning_effort; OpenRouter's reasoning.effort, where off is none; Anthropic's output_config.effort, where minimal is low). off (no reasoning) is for an OpenRouter model only. Default: the provider's own.",
           "type": "string",
           "enum": [
+            "off",
             "minimal",
             "low",
             "medium",

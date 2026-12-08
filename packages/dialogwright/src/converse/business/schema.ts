@@ -5,7 +5,7 @@ import { E164 } from '../../core/numberLocales';
 import { checkAlways, identifier, matching, text } from '../../define/schema/common';
 import { policyRuleEntry } from '../../define/schema/policy';
 import { TWILIO_TTS_PROVIDERS } from '../../channel/voiceProviders';
-import { MODEL_EFFORTS } from '../model/types';
+import { EFFORT_OFF_PROVIDERS, MODEL_EFFORTS } from '../model/types';
 import { textsOptInSchema } from '../../texts/optInSchema';
 import { RECALL_PLACEHOLDER } from '../recall';
 
@@ -332,6 +332,8 @@ function crossChecks(value: unknown, ctx: z.core.$RefinementCtx): void {
       issue(ctx, ['model', 'default'], `"${spec}" names hosts after @, which only an OpenRouter model does`, `write ${provider}:<model> with no @`);
     } else if (provider === 'openrouter' && name.includes('@') && name.slice(name.indexOf('@') + 1).split(',').some((h) => h.trim() === '')) {
       issue(ctx, ['model', 'default'], `"${spec}" names no OpenRouter host after @`, 'write openrouter:<vendor>/<model>@<host>, for example openrouter:openai/gpt-oss-120b@groq');
+    } else if (model?.effort === 'off' && !(EFFORT_OFF_PROVIDERS as readonly string[]).includes(provider)) {
+      issue(ctx, ['model', 'effort'], `effort off is for an OpenRouter model, and "${spec}" is ${provider}'s`, 'write minimal, the least this provider takes');
     }
   }
   const calendar = isMap(root.sources) && isMap(root.sources.calendar) ? root.sources.calendar : undefined;
@@ -559,7 +561,7 @@ export const agentBusinessSchema = z
         timeoutMs: z.number().int().positive().default(MODEL_TIMEOUT_MS).describe('How long a model reply may take before the turn falls back.'),
         hedgeAfterMs: z.number().int().positive().optional().describe('A backup request: where a reply has begun no answer within this many milliseconds, a second identical request is sent beside it and whichever begins first is said, the other stopped (a request whose first word is an error does not win while the other may still answer). Below half of timeoutMs, the wait after which a request that has not begun is asked again. It costs an extra request only on a slow turn (the stopped one\'s tokens are not counted). Absent: off, one request at a time.'),
         maxTokens: z.number().int().positive().default(400).describe('The most tokens a reply may use (a model\'s reasoning counts toward it). A reply cut off at it is a failed turn, never spoken as it was cut.'),
-        effort: z.enum(MODEL_EFFORTS).optional().describe('How hard the model reasons: minimal, low, medium or high, sent in each provider\'s own form (Inception\'s reasoning_effort, where minimal is its instant; Meta\'s reasoning_effort; OpenRouter\'s reasoning.effort; Anthropic\'s output_config.effort, where minimal is low). Default: the provider\'s own.'),
+        effort: z.enum(MODEL_EFFORTS).optional().describe('How hard the model reasons: off, minimal, low, medium or high, sent in each provider\'s own form (Inception\'s reasoning_effort, where minimal is its instant; Meta\'s reasoning_effort; OpenRouter\'s reasoning.effort, where off is none; Anthropic\'s output_config.effort, where minimal is low). off (no reasoning) is for an OpenRouter model only. Default: the provider\'s own.'),
       })
       .describe('The model that leads the conversation.'),
     limits: z
