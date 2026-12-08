@@ -248,7 +248,7 @@ describe('send_request', () => {
  */
 describe('consent to texts', () => {
   const ASK = 'What number should we reach you on, and may we text you there?';
-  const SAY = 'Example Wheel Works will text you about your repair request. Message and data rates may apply. Reply STOP to opt out.';
+  const SAY = 'Example Wheel Works may text you about your request. Message and data rates may apply. Reply STOP to opt out.';
 
   function consenting(script: ConverseModelEvent[][]) {
     const provider = fakeTextProvider();

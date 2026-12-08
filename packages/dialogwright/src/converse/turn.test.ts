@@ -4969,6 +4969,50 @@ describe('record_text_consent', () => {
     expect(note.said.at(-1)).toEqual(['Let me check that.', true]);
   });
 
+  it('a round of the record alone with no words that says nothing (a declined record) is ordinary: an empty answer after it, or a timeout, says the recovery line and counts the failure (fix round 3, 2026-12-07)', async () => {
+    const quiet = (): ModelEvent[] => [call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')];
+    const empty = harness([[text(ASK), done()], quiet(), [done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.2 } });
+    let s = await upToAsk(empty);
+    s = await empty.run(s, { kind: 'text', text: 'Hmm.' });
+    expect(empty.said.at(-1)).toEqual(['Sorry, could you say that again?', true]);
+    expect(s.failures).toBe(1);
+    const late = harness([[text(ASK), done()], quiet(), [timeout]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.2 } });
+    s = await upToAsk(late);
+    s = await late.run(s, { kind: 'text', text: 'Hmm.' });
+    expect(late.said.at(-1)).toEqual(['Sorry, could you say that again?', true]);
+    expect(s.failures).toBe(1);
+    // A store that cannot keep it says nothing either: the same.
+    const broken: ConsentStore = { append: () => { throw new Error('damaged day file'); }, latest: () => null, history: () => [] };
+    const fails = harness([[text(ASK), done()], quiet(), [done()]], { edit: withSay, consentStore: broken, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    s = await upToAsk(fails);
+    s = await fails.run(s, { kind: 'text', text: 'Yes.' });
+    expect(fails.said.at(-1)).toEqual(['Sorry, could you say that again?', true]);
+    expect(s.failures).toBe(1);
+  });
+
+  it('a round of the record alone with no words but a granted say line may be answered empty: the turn ends on the say line; with words, an empty answer or a timeout ends on them, no failure counted', async () => {
+    const granted = harness([[text(ASK), done()], [call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')], [done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(granted);
+    s = await granted.run(s, { kind: 'text', text: 'Yes.' });
+    expect(granted.said.at(-1)).toEqual([SAY, true]);
+    expect(s.failures).toBe(0);
+    const late = harness([[text(ASK), done()], yes(), [timeout]], { edit: on, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.2 } });
+    s = await upToAsk(late);
+    s = await late.run(s, { kind: 'text', text: 'Hmm.' });
+    expect(late.said.at(-1)).toEqual(['Great.', true]);
+    expect(s.failures).toBe(0);
+  });
+
+  it('a round of the record alone with no words in the last round, or a second in a row, is not the reply\'s end: the model is asked again, and with no rounds left the turn fails as stuck', async () => {
+    const quiet = (id: string): ModelEvent[] => [call(id, 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')];
+    const rounds: ModelEvent[][] = [[text(ASK), done()], ...Array.from({ length: MAX_ROUNDS }, (_, k) => quiet(`t${k}`))];
+    const h = harness(rounds, { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.2 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Hmm.' });
+    expect(h.said.at(-1)).toEqual(['Let me have someone follow up on that.', true]);
+    expect(s.failures).toBe(1);
+  });
+
   it('the say line is kept in the conversation as the line\'s own words, and the model is told only the fact and that the line has said the disclosure (fix round 1)', async () => {
     const store = memoryConsentStore();
     const h = harness([[text(ASK), done()], yes(), [text('What day suits you?'), done()]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
@@ -4978,6 +5022,11 @@ describe('record_text_consent', () => {
     // The text before the call, as said: the model's words, then the say line, one text (what was heard rewrites it whole).
     expect(round.content.map((c) => c.type)).toEqual(['text', 'tool_call']);
     expect((round.content[0] as { text: string }).text).toBe(`Great. ${SAY}`);
+    // One space between them, whatever the round's words ended with (fix round 3).
+    const spaced = harness([[text(ASK), done()], [text('Great.  '), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), done('tool')], [text('What day suits you?'), done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let t2 = await upToAsk(spaced);
+    t2 = await spaced.run(t2, { kind: 'text', text: 'Yes.' });
+    expect(JSON.stringify(t2.messages)).toContain(`"Great. ${SAY}"`);
     const result = s.messages.flatMap((m) => m.content).find((c) => c.type === 'tool_result' && c.id === 't1') as { content: string };
     expect(result.content).toBe('Recorded: the caller agreed to texts. The line has already said the business\'s disclosure about texts to them, after your words.');
     expect(result.content).not.toContain(SAY);

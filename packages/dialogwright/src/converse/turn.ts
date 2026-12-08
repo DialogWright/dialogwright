@@ -410,7 +410,6 @@ const unansweredQuestionNow = (t: Turn): boolean => unansweredQuestionOffered(t.
  */
 const textConsentNow = (t: Turn): boolean => textConsentOn(t.deps.business) && t.deps.consentStore !== undefined && (t.said ?? '').trim() !== '' && t.unclear === undefined;
 
-/** Whether a call is one of the runtime's records that say nothing and change nothing (unanswered_question, record_text_consent): a round of them alone, with words, is a notes-only round. */
 /** A note of a question the business could not answer (unanswered_question): a round of notes beside words is read for whether it only says the line will check. */
 const isNote = (name: string): boolean => name === UNANSWERED_QUESTION;
 /** A record of the caller's answer about texts (record_text_consent): no note, and nothing that acts (fix round 1, 2026-12-07). */
@@ -1090,12 +1089,13 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
  * pays it. On a call, once it is sent, the state keeps it with its record's id (ConverseState.consentSaid), so the caller's
  * next turn records whether they heard it.
  */
-function oweConsentLine(t: Turn, sp: Speaker): void {
+function oweConsentLine(t: Turn, sp: Speaker): boolean {
   const say = t.consentSay;
-  if (say === undefined) return;
+  if (say === undefined) return false;
   delete t.consentSay;
   sp.oweLine(say.text, t.st.channel === 'voice' ? (sent) => void (t.st.consentSaid = { id: say.id, text: sent }) : undefined);
   keepSaidInRound(t.st, say.text);
+  return true;
 }
 
 /**
@@ -1111,7 +1111,7 @@ function keepSaidInRound(st: ConverseState, text: string): void {
     // the reply rewrites it whole (applyHeard).
     const at = msg.content.findIndex((c) => c.type === 'tool_call');
     const before = at > 0 ? msg.content[at - 1] : undefined;
-    if (before?.type === 'text') msg.content[at - 1] = { type: 'text', text: `${before.text} ${text}` };
+    if (before?.type === 'text') msg.content[at - 1] = { type: 'text', text: `${before.text.trimEnd()} ${text}` };
     else msg.content.splice(at, 0, { type: 'text', text });
     return;
   }
@@ -1555,17 +1555,21 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     // second such round in a row, or one in the last round, ends the turn as a round with no calls does. With no words
     // beside them, or with any other call, the round goes on as every round with calls does.
     const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => isNote(c.name)) && r.text.trim() !== '';
-    // A round whose only calls are records of the caller's answer about texts (record_text_consent), or those and notes, with
-    // words or none, is never the reply's end: the records are kept, the say line owed where one was granted, and the model
-    // is always asked once more, with no reading of its words, an empty answer ending the turn on what was said (fix round 1,
-    // 2026-12-07: read as a note's round, a reply ended on the say line with no question, and the caller's request was lost).
-    // Once only, as after notes: a second such round in a row, or one in the last round, ends the turn.
+    // A round whose only calls are records of the caller's answer about texts (record_text_consent), or those and notes, is
+    // never the reply's end: the records are kept, the say line owed where one was granted, and the model is always asked
+    // once more, with no reading of its words (fix round 1, 2026-12-07: read as a note's round, a reply ended on the say
+    // line with no question, and the caller's request was lost). Its answer may be empty, ending the turn on what was said,
+    // only where the round said something: its words (`recordsSpoke`, as after notes: once only, a second such round in a
+    // row or one in the last round ending the turn), or with none, a granted say line owed (set once its calls have run,
+    // below). A round of records that says nothing is otherwise an ordinary round with calls: the answer after it must say
+    // something, and one that fails or is empty is the turn's failure, the recovery line said (fix round 3, 2026-12-07).
     const recordsOnly: boolean = r.calls.length > 0 && r.calls.every((c) => isAside(c.name)) && r.calls.some((c) => isRecord(c.name));
-    const asksAgain: boolean = recordsOnly && !once && i < MAX_ROUNDS - 1;
+    const recordsSpoke: boolean = recordsOnly && r.text.trim() !== '';
+    const asksAgain: boolean = recordsSpoke && !once && i < MAX_ROUNDS - 1;
     // The bar where the model may be asked once more after notes (gaps.askAgainAt); null: never, as on a round with no calls.
     const bar: number | null = notesOnly && !once && i < MAX_ROUNDS - 1 ? askAgainAt(t.deps.business) : null;
     const asksOnce: boolean = bar !== null || asksAgain;
-    const final = r.calls.length === 0 || ((notesOnly || recordsOnly) && !asksOnce);
+    const final = r.calls.length === 0 || ((notesOnly || recordsSpoke) && !asksOnce);
     // The calls that act, a note or a record set aside: a round that ends the call with one beside it ends on its own words too.
     const acting = r.calls.filter((c) => !isAside(c.name));
     // A round that only ends the call (nothing waits on a read-back) ends on its own words, where it wrote any: they are the goodbye.
@@ -1614,7 +1618,7 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       t.own.push(said);
     }
     if (final) {
-      if (notesOnly || recordsOnly) {
+      if (notesOnly || recordsSpoke) {
         add(t.st, 'user', (await runCalls(t, r.calls)).results);
         oweConsentLine(t, sp);
       }
@@ -1625,7 +1629,10 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     const reading = bar !== null ? readNotes(t, bar) : null;
     const { results, readBack } = ran ?? (await runCalls(t, r.calls));
     add(t.st, 'user', results);
-    oweConsentLine(t, sp);
+    const sayOwed = oweConsentLine(t, sp);
+    // A round of records with no words of its own whose say line is now owed has said something: the answer after it may be
+    // empty, ending the turn on the say line (once only, as above).
+    if (recordsOnly && !recordsSpoke && sayOwed && !once && i < MAX_ROUNDS - 1) afterNotes = true;
     if (cut(t)) {
       // A read-back the caller never heard waits for no answer: nothing is done, and the model may call it again.
       if (readBack !== null) unheardReadBack(t);

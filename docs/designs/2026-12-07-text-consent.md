@@ -85,8 +85,14 @@ them.
 - **A disclosure said after a yes** (optional, the app's own words, `texts.consent.say`): said word for word once
   the consent is recorded, and kept in the record, so a caller hears the rates notice and STOP from a fixed line,
   whatever the model asked.
-- Gated and audited as every runtime action (the audit row names the record's id, the number by its last four),
-  with no extra model round (as `unanswered_question`).
+- Gated and audited as every runtime action (the audit row names the record's id, the number by its last four).
+- **After a round of records, the model is asked once more** (decided 2026-12-07, after the simulated callers): a
+  round whose only calls are records, taken first as a note's round (`unanswered_question`'s), ended the reply on
+  the say line with no question, and the caller's request was lost on 3 of 48 calls. Now the model is always asked
+  once more after such a round. Its answer may be empty, ending the turn on what was said, only where the round said
+  something (its words, or a granted say line); a round of records that said nothing is an ordinary round, so a
+  failure after it says the recovery line and is counted. The say line is kept in the conversation as the line's own
+  words, and the model is told only that the line has said the disclosure, never the line's words in its result.
 
 ## Not in this design
 

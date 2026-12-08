@@ -425,10 +425,11 @@ transfer:
 # below is said word for word after a yes; anyone can also sign up on the opt-in page, /wheelshop-agent/texts.
 texts:
   # assumption: the owner corrects these (the disclosure said after a caller agrees to texts: who texts, about what,
-  # the rates notice and how to stop)
+  # the rates notice and how to stop; "may", and "your request", since it can be said in any journey and before or
+  # without a repair request: fix round 3, 2026-12-07)
   consent:
     record: on
-    say: { en: "Example Wheel Works will text you about your repair request. Message and data rates may apply. Reply STOP to opt out." }
+    say: { en: "Example Wheel Works may text you about your request. Message and data rates may apply. Reply STOP to opt out." }
   # assumption: the owner corrects these (the opt-in page's words; change version whenever the wording changes)
   optIn:
     business: Example Wheel Works

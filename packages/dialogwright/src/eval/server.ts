@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isConverseApp, type ConverseApp } from '../converse/app';
 import type { ConverseModel, ModelEffort } from '../converse/model/types';
 import type { Opener } from '../converse/business/schema';
@@ -83,8 +83,9 @@ export function transferEnv(app: HostedApp, env: Record<string, string | undefin
 
 /**
  * The consent store of one simulated call's server (fix round 1, 2026-12-07): where TEXT_CONSENT keeps one (record or
- * required), a folder of the call's own, under TEXT_CONSENT_DIR where the run gives one (named by the call's server folder,
- * so a run's records stay together and readable after it) or in the call's own folder; otherwise `env` as it is. Calls run
+ * required), a folder of the call's own, under TEXT_CONSENT_DIR where the run gives one (named by the run's own work folder
+ * and the call's server folder, so a run's records stay together and readable after it and two runs never share one) or in
+ * the call's own folder; otherwise `env` as it is. Calls run
  * in parallel, and personas reuse numbers, so in one folder a call's record could supersede another's (a decline in one
  * refused the photo text of a call that had a grant, the measured run of 2026-12-07).
  */
@@ -92,7 +93,7 @@ export function consentEnv(env: Record<string, string | undefined>, dir: string)
   const mode = env.TEXT_CONSENT?.trim() ?? '';
   if (mode !== 'record' && mode !== 'required') return env;
   const root = env.TEXT_CONSENT_DIR?.trim();
-  return { ...env, TEXT_CONSENT_DIR: root !== undefined && root !== '' ? join(root, basename(dir)) : join(dir, 'consent') };
+  return { ...env, TEXT_CONSENT_DIR: root !== undefined && root !== '' ? join(root, basename(dirname(dir)), basename(dir)) : join(dir, 'consent') };
 }
 
 export interface EvalServer {

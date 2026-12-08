@@ -91,7 +91,9 @@ describe('startEvalServer', () => {
   });
 
   it('gives each call a consent store of its own where TEXT_CONSENT keeps one: a folder per call under TEXT_CONSENT_DIR (or the call\'s own folder), so calls in parallel on one number never supersede each other\'s records', async () => {
-    expect(consentEnv({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/runs/consent' }, '/work/server-3')).toEqual({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join('/runs/consent', 'server-3') });
+    // Named by the run's own work folder and the call's server folder, so two runs into one TEXT_CONSENT_DIR never share a folder (fix round 3).
+    expect(consentEnv({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/runs/consent' }, '/tmp/dialogwright-eval-abc/server-3')).toEqual({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join('/runs/consent', 'dialogwright-eval-abc', 'server-3') });
+    expect(consentEnv({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/runs/consent' }, '/tmp/dialogwright-eval-xyz/server-3').TEXT_CONSENT_DIR).not.toBe(join('/runs/consent', 'dialogwright-eval-abc', 'server-3'));
     expect(consentEnv({ TEXT_CONSENT: 'record' }, '/work/server-4')).toEqual({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: join('/work/server-4', 'consent') });
     // Off (or unset): nothing changes, as the server keeps no store.
     expect(consentEnv({ TEXT_CONSENT: 'off', TEXT_CONSENT_DIR: '/runs/consent' }, '/work/server-5')).toEqual({ TEXT_CONSENT: 'off', TEXT_CONSENT_DIR: '/runs/consent' });
