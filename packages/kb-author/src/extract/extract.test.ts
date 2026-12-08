@@ -131,6 +131,12 @@ describe('HTML', () => {
     expect(doc.sections.map((s) => s.text).join('\n')).toContain(PARAS[1]);
   });
 
+  it('keeps a proper main when the script and navigation text outside it is many times its own', () => {
+    const doc = extractHtml(`<html><body><script>${'var s=1;'.repeat(800)}</script><nav>${'<a href="/x">Menu item</a> '.repeat(80)}</nav><main><h1>Contact</h1><p>${PARAS[0]}</p><p>${PARAS[1]}</p></main><footer>${'Footer link. '.repeat(100)}</footer></body></html>`);
+    expect(doc.from).toBe('main');
+    expect(doc.sections.map((s) => s.text).join('\n')).toContain(PARAS[1]);
+  });
+
   it('takes the one of several main elements that holds the most text', () => {
     const doc = extractHtml(`<body><section role="main"><h1>Heating Service</h1><p>Call 555-0123.</p></section><main>${PARAS.map((p) => `<p>${p}</p>`).join('')}</main></body>`);
     expect(doc.from).toBe('main');
