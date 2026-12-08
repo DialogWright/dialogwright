@@ -539,7 +539,7 @@ describe('the app folder', () => {
 
   it('keeps a fresh app\'s records in memory alone, whatever SHOP_DATA_DIR says: a simulated call never reads or writes the shop\'s log', () => {
     const dir = mkdtempSync(join(tmpdir(), 'wheelshop-fresh-'));
-    const deps = (app: ConverseApp) => ({ app, base: '/wheelshop-agent', env: (n: string) => (n === 'SHOP_DATA_DIR' ? dir : undefined), now: () => NOW, log: () => {}, publicHost: 'localhost', consoleSignIn: false });
+    const deps = (app: ConverseApp) => ({ app, base: '/wheelshop-agent', env: (n: string) => (n === 'SHOP_DATA_DIR' ? dir : undefined), now: () => NOW, log: () => {}, publicHost: 'localhost', consoleSignIn: false, chatPath: '/chat', readCall: async () => null });
     const { app } = wheelshop({ now: () => NOW });
     const fresh = app.fresh!();
     const pages = fresh.pages as (d: ReturnType<typeof deps>) => { warnings?: string[] };

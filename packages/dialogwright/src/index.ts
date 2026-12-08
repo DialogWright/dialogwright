@@ -231,7 +231,7 @@ export type { HostApp, HostedApp, HostRouting } from './server/host';
 // registers it (registerConverseApp, then serverMain), by host.yaml beside other apps, or by startServer's overrides.apps.
 export { defineConverseApp, isConverseApp, businessCalendar } from './converse/app';
 export { registerConverseApp } from './core/app/registry';
-export type { ConverseApp, ConverseChatSettings, ConversePageDeps, ConversePagesFactory, Calendar as ConverseCalendar, Slot as ConverseSlot } from './converse/app';
+export type { ConverseApp, ConverseChatSettings, ConversePageDeps, CallTurn, ConversePagesFactory, Calendar as ConverseCalendar, Slot as ConverseSlot } from './converse/app';
 // What a call's channel says the caller heard of the last reply, given with their words (a converse turn's Input).
 export type { ToolImpl as ConverseToolImpl, Heard } from './converse/turn';
 export type { ConverseTraceRecord } from './converse/trace';

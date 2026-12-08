@@ -67,6 +67,23 @@ export interface ConversePageDeps {
   publicHost: string;
   /** The console has a sign-in (CONSOLE_AUTH=token): a console page may offer Sign out. */
   consoleSignIn: boolean;
+  /** Where the app's chat is reached: `/chat/<app id>` on a host, `/chat` on a server of one app, as the server routes it. */
+  chatPath: string;
+  /**
+   * One call's conversation, as the app's trace holds it (the trace file, or the trace store): its turns in
+   * order, or null where the app has no record of that call (the id an action's code was given as
+   * `ctx.callId`, kept with what it saved).
+   */
+  readCall(callId: string): Promise<CallTurn[] | null>;
+}
+
+/** One turn of a call: what the caller said (null at the start and when the caller left) and what the line said. */
+export interface CallTurn {
+  turn: number;
+  /** When the turn was recorded, an ISO time. */
+  at: string;
+  said: string | null;
+  replies: string[];
 }
 
 /** An agent app's pages, made by the server as it starts. */

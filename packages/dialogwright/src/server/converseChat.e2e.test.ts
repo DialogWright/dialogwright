@@ -307,6 +307,33 @@ describe('the web chat on the converse runtime', () => {
     expect((await fetch(`http://127.0.0.1:${server.port}/converse/hello`)).status).toBe(200);
   });
 
+  it("gives an agent app's pages its chat's path and a reader of a call's conversation", async () => {
+    const dir = folder();
+    type Deps = import('../converse/app').ConversePageDeps;
+    let deps: Deps | null = null;
+    const app = defineConverseApp(CONVERSE_FIXTURE_DIR, {
+      tools: { availability: async () => [], book: async () => 'booked' },
+      pages: (d) => ((deps = d), { routes: [] }),
+    });
+    const env = settings(dir);
+    const apps = hostRouting({ apps: [{ id: app.id, app, dir: app.dir, env, own: [], ignored: [] }], numbers: [], defaultApp: app.id, env });
+    const server = await startServer(loadConfig(env), { host: '127.0.0.1', client: yesJev(), log: () => {}, env, apps, converseModel: () => fakeModel([BOOKING[0]!]) });
+    servers.push(server);
+    const page = deps as Deps | null;
+    expect(page!.chatPath).toBe('/chat');
+    expect(await page!.readCall('no-such-call')).toBeNull();
+    const c = await Chat.open(`http://127.0.0.1:${server.port}`, sockets);
+    c.send({ type: 'start', v: 1, context: { callerNumber: CALLER } });
+    await c.until((r) => r.some((m) => m.type === 'say'));
+    const session = (c.received[0] as Extract<ServerMessage, { type: 'ready' }>).session;
+    await c.say(`Is there a visit free on ${DAY}?`);
+    const turns = await page!.readCall(session);
+    expect(turns!.length).toBeGreaterThanOrEqual(2);
+    expect(turns![0]).toMatchObject({ turn: 0, said: null });
+    expect(turns![0]!.replies).toContain('Example Visits, how can I help?');
+    expect(turns!.some((t) => t.said === `Is there a visit free on ${DAY}?`)).toBe(true);
+  });
+
   it('ends a chat the person ends: the read-back waiting is dropped, and the end recorded', async () => {
     const dir = folder();
     const { app, booked } = converseFixture();

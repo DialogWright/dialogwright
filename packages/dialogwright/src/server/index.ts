@@ -40,6 +40,7 @@ import { DayCounters, latencyOf, ServersSeen, REPORT_EVERY_MS, verifyAudit, type
 import type { JevClient, JsonValue } from '../jev/types';
 import type { ClaimsReading } from '../converse/claims';
 import { TraceWriter, type TraceSink } from '../trace/writer';
+import { callReader } from './conversation';
 import { S3TraceStore, type CallMeta } from '../trace/store';
 import { guardFrames, guardTrace, TraceFailures } from '../trace/guard';
 import type { FrameSink } from './frameLog';
@@ -973,6 +974,8 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       ? forApp(a.id, () => own({
         app: a.app, base, env: (name) => (Object.hasOwn(a.settings, name) ? a.settings[name] : undefined), now, log: (line) => log(`${tag(a.id)}${line}`),
         publicHost: config.publicHost, consoleSignIn: config.consoleAuth !== undefined,
+        chatPath: hosted.length === 1 ? CHAT_PATH : `${CHAT_PATH}/${a.id}`,
+        readCall: callReader({ traceDir: traceDirOf(a.id), ...(traceStores.has(a.id) ? { traces: traceStores.get(a.id)!.reader() } : {}) }),
         ...(textsOf(a.id) !== null ? { texts: pageTexts(textsOf(a.id)!, auditOf(a.id)) } : {}),
       }))
       : own;
