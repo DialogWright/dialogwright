@@ -227,7 +227,7 @@ describe('TEXT_CONSENT', () => {
     }
   });
 
-  it('a STOP whose received row the audit cannot write is still kept, refuses the next text, and the carrier\'s retry is handled, not dropped as seen (final review, 2026-12-07)', async () => {
+  it('a STOP whose received row the audit cannot write is still kept, refuses the next text, and a text the provider does deliver again is handled, not dropped as seen (final review, 2026-12-07)', async () => {
     const { dir, env } = consentEnv();
     const store = fileConsentStore(dir);
     store.append({ app: 'routed', number: '+15555550177', status: 'granted', source: 'web', asked: 'a', answered: 'b', evidence: {} }, Date.now());
@@ -248,7 +248,7 @@ describe('TEXT_CONSENT', () => {
     }
     await post(base, ping(2, 'ping'));
     await vi.waitFor(() => expect(sentTo(audit)).toEqual(['no-consent']));
-    // The carrier sends the STOP again: handled this time (recorded, handed on), and kept once.
+    // The provider delivers the STOP again (carriers do not resend after a 200, but one that does): handled this time (recorded, handed on), and kept once.
     await post(base, ping(1, 'STOP'));
     await vi.waitFor(() => expect(received.map((r) => r.m.body)).toContain('STOP'));
     await vi.waitFor(() => expect(auditRows(audit).filter((x) => x.type === 'text_received' && x.callId === ping(1, '').MessageSid)).toHaveLength(1));

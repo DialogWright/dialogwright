@@ -4869,6 +4869,18 @@ describe('record_text_consent', () => {
     expect((t.messages.flatMap((m) => m.content).find((c) => c.type === 'tool_result' && c.id === 't1') as { content: string }).content).toBe('Recorded: no consent to texts.');
   });
 
+  it('a store whose latest record cannot be read never records a yes granted: declined, the evidence saying so (final review, 2026-12-07)', async () => {
+    const inner = memoryConsentStore();
+    const store: ConsentStore = { ...inner, latest: () => { throw new Error('day file does not parse'); } };
+    const h = harness([[text(ASK), done()], yes(), [text('Anything else?'), done()]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes, text me.' });
+    const all = inner.history('menders', CALLER_NUMBER);
+    expect(all.map((r) => r.status)).not.toContain('granted');
+    expect(all[0]).toMatchObject({ status: 'declined', evidence: expect.objectContaining({ afterStop: true, storeUnreadable: true }) });
+    expect(h.said.map(([line]) => line)).not.toContain(SAY);
+  });
+
   it('a say line owed when the answer after its round fails is said before the recovery line (final review, 2026-12-07)', async () => {
     const store = memoryConsentStore();
     const h = harness([[text(ASK), done()], [text('Great.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('c1', 'check_availability', { day: FRIDAY }), done('tool')], [timeout]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });

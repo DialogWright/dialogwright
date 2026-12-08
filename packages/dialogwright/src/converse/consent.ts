@@ -122,6 +122,8 @@ export interface ConsentReading {
   said?: string;
   /** The number's latest record was a STOP (revoked): the record is declined whatever was read (final review, 2026-12-07). */
   afterStop?: true;
+  /** The store's latest record could not be read, so the number is treated as after a STOP. */
+  storeUnreadable?: true;
 }
 
 /** The record to keep, from the turn: the runtime's words asked and answered, never the model's. */
@@ -144,6 +146,7 @@ export function consentDraftOf(o: { app: string; number: string; channel: 'chat'
       ...(asked.spokeBefore === true ? { spokeBefore: true } : {}),
       ...(read.said !== undefined ? { said: read.said } : {}),
       ...(read.afterStop === true ? { afterStop: true } : {}),
+      ...(read.storeUnreadable === true ? { storeUnreadable: true } : {}),
     },
   };
 }

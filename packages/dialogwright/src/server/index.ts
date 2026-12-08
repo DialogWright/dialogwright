@@ -1264,7 +1264,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       return;
     }
     // Marked as it is taken, so a copy that comes while it is handled is handed on once; let go again where its
-    // records fail below, so the carrier's retry is handled, never dropped as seen (final review, 2026-12-07).
+    // records fail below, so a text the provider does deliver again is handled, never dropped as seen (the webhook answers 200 first, so a carrier does not resend) (final review, 2026-12-07).
     seen.push(m.id);
     if (seen.length > SEEN_TEXTS) seen.shift();
     seenTexts.set(a.id, seen);
@@ -1304,7 +1304,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       if (kept !== null && from !== null) await sink.append(m.id, TEXT_CHANNEL, { type: 'consent', detail: { id: kept.id, number: numberRecorded(from), status: kept.status, source: kept.source } });
     } catch (err) {
       // The text's records failed: a STOP holds the number whatever the store kept, and the text is let go as not
-      // seen, so the carrier's retry is handled; the hook does not see it until then.
+      // seen, so a text the provider does deliver again is handled; the hook does not see it until then.
       if (asked !== undefined && keyword === 'revoked' && from !== null) asked.held.add(from);
       const at = seen.indexOf(m.id);
       if (at >= 0) seen.splice(at, 1);
