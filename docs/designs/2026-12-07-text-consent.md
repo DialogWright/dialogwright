@@ -68,7 +68,7 @@ app: `texts.optIn`), public.
 - **No other use**: the page asks for a number and consent only; it books, sends and opens nothing else.
 - **Where it is served**: by the line's own server, at an address of the business's own (a reviewer must reach
   it with no warning page in front: never a free tunnel's address). For the test line, a Cloudflare tunnel from
-  bella to a subdomain of dialogwright.com (the owner sets it up once).
+  the test line's machine to a subdomain of dialogwright.com (the owner sets it up once).
 
 ## The voice and chat record (agent mode)
 

@@ -134,4 +134,4 @@
 
 ## After the plan (the controller, with Jason)
 
-The bella test line: `sync-test-line.sh` extended for the new strings; a Cloudflare tunnel to a subdomain of dialogwright.com and a Turnstile widget (Jason's sign-in); `TEXT_CONSENT=required` in its settings; a sign-up from a phone, a call whose consent is recorded, a text refused to a number with no consent, `consent:show` for each; then the campaign resubmitted with the page's address and a screenshot of a voice record.
+The test line, on the test line's machine: its settings and strings brought up to date; a Cloudflare tunnel to a subdomain of dialogwright.com and a Turnstile widget (Jason's sign-in); `TEXT_CONSENT=required` in its settings; a sign-up from a phone, a call whose consent is recorded, a text refused to a number with no consent, `consent:show` for each; then the campaign resubmitted with the page's address and a screenshot of a voice record.
