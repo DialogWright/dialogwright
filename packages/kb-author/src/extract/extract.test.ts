@@ -125,6 +125,12 @@ describe('HTML', () => {
     for (const p of PARAS) expect(text).toContain(p);
   });
 
+  it('keeps a proper main of moderate length when scripts and navigation outside it hold much more text', () => {
+    const doc = extractHtml(`<body><nav>${'<a href="/x">Menu item</a> '.repeat(80)}</nav><main><h1>Contact</h1><p>${PARAS[0]}</p><p>${PARAS[1]}</p><script>${'var state = 1;'.repeat(800)}</script></main><footer>${'Footer link. '.repeat(100)}</footer></body>`);
+    expect(doc.from).toBe('main');
+    expect(doc.sections.map((s) => s.text).join('\n')).toContain(PARAS[1]);
+  });
+
   it('takes the one of several main elements that holds the most text', () => {
     const doc = extractHtml(`<body><section role="main"><h1>Heating Service</h1><p>Call 555-0123.</p></section><main>${PARAS.map((p) => `<p>${p}</p>`).join('')}</main></body>`);
     expect(doc.from).toBe('main');

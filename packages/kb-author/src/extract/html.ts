@@ -8,7 +8,7 @@ import { cleanLines, cleanText, sectionsOf, type Block, type ExtractedDocument }
  *
  * 1. a `<main>` (or `role="main"`) element, or the page's one `<article>`: the page says what its
  *    content is, so all of it is kept, headings and all. Where several elements are marked (some site
- *    builders put `role="main"` on a header section), the one with the most text is taken; and a
+ *    builders put `role="main"` on a header section), the one with the most text is taken (a tie goes to the first in the document; text is counted as it will be read, with scripts, navigation, footers and the rest of what is never content left out, in the element and in the body alike); and a
  *    marked element holding under a fifth of the body's text, when the body has at least 200
  *    characters of it, is not believed (the page marked the wrong thing) and the next step decides;
  * 2. otherwise Mozilla's Readability (the reader view's extractor) picks the content;
@@ -141,20 +141,26 @@ const MAIN_MIN_SHARE = 0.2;
 /** The body's text must reach this many characters before a marked element can be disbelieved. */
 const MAIN_MIN_BODY_CHARS = 200;
 
+/** How much text an element holds as it will be read: its text with what is never content (the NOISE elements) removed first, as stripNoise does. */
+function visibleLength(el: El): number {
+  const copy = el.cloneNode(true) as El;
+  for (const noise of [...copy.querySelectorAll(NOISE)]) noise.remove();
+  return cleanText(copy.textContent ?? '').length;
+}
+
 /** The `<main>` or `role="main"` element with the most text, unless it holds almost none of the page's. */
 function markedMain(doc: HtmlDocument): El | undefined {
-  const textOf = (el: El): number => cleanText(el.textContent ?? '').length;
   let best: El | undefined;
   let bestLength = -1;
   for (const el of doc.querySelectorAll('main, [role="main"]')) {
-    const length = textOf(el as El);
+    const length = visibleLength(el as El);
     if (length > bestLength) {
       best = el as El;
       bestLength = length;
     }
   }
   if (!best) return undefined;
-  const bodyLength = textOf(doc.body);
+  const bodyLength = visibleLength(doc.body);
   return bodyLength >= MAIN_MIN_BODY_CHARS && bestLength < bodyLength * MAIN_MIN_SHARE ? undefined : best;
 }
 
