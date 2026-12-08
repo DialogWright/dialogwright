@@ -120,6 +120,8 @@ export interface ConsentReading {
   why?: 'late' | 'error';
   /** The line said after a granted record (texts.consent.say), as said. */
   said?: string;
+  /** The number's latest record was a STOP (revoked): the record is declined whatever was read (final review, 2026-12-07). */
+  afterStop?: true;
 }
 
 /** The record to keep, from the turn: the runtime's words asked and answered, never the model's. */
@@ -128,7 +130,8 @@ export function consentDraftOf(o: { app: string; number: string; channel: 'chat'
   return {
     app: o.app,
     number: o.number,
-    status: consentStatus(read.modelAnswer, read.reading),
+    // A STOP is taken back only by the number's own START, texted from the phone: never by a call or a chat.
+    status: read.afterStop === true ? 'declined' : consentStatus(read.modelAnswer, read.reading),
     source: o.channel === 'voice' ? 'voice' : 'chat',
     asked: asked.text,
     answered: o.answered,
@@ -140,6 +143,7 @@ export function consentDraftOf(o: { app: string; number: string; channel: 'chat'
       ...(asked.heardReported !== undefined ? { heardReported: asked.heardReported } : {}),
       ...(asked.spokeBefore === true ? { spokeBefore: true } : {}),
       ...(read.said !== undefined ? { said: read.said } : {}),
+      ...(read.afterStop === true ? { afterStop: true } : {}),
     },
   };
 }
@@ -151,8 +155,15 @@ export function consentDraftOf(o: { app: string; number: string; channel: 'chat'
  */
 export const CONSENT_DISCLOSED = 'Recorded: the caller agreed to texts. The line has already said the business\'s disclosure about texts to them, after your words.';
 
+/**
+ * What the model is told of a yes for a number that texted STOP: the fact, and how texts start again, as context for its
+ * reply, never words to say (final review, 2026-12-07).
+ */
+export const CONSENT_AFTER_STOP = 'Recorded: no consent to texts. This number has stopped texts from the business (it texted STOP), and only the caller can start them again, by texting START to the business\'s number from that phone.';
+
 /** What the model is told once a record is kept: one short fact, and where the say line was said, that it was (CONSENT_DISCLOSED). */
-export function consentResult(status: 'granted' | 'declined', modelAnswer: string, said: string | undefined): string {
+export function consentResult(status: 'granted' | 'declined', modelAnswer: string, said: string | undefined, afterStop = false): string {
+  if (afterStop && modelAnswer === 'yes') return CONSENT_AFTER_STOP;
   if (status === 'granted') return said === undefined ? 'Recorded: the caller agreed to texts.' : CONSENT_DISCLOSED;
   return modelAnswer === 'yes' ? 'Recorded: no consent to texts. The line did not read the caller\'s words as a clear yes to being texted.' : 'Recorded: no consent to texts.';
 }

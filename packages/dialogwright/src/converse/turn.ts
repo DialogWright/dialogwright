@@ -1053,13 +1053,22 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
   const answered = t.said ?? '';
   const read = await askWithinWhy(t.deps.jev, { asked: asked.text, answered }, AGREES_TO_TEXTS, t.deps.jevTimeoutMs);
   const reading = probabilityOf(read.answers?.agreesToTexts);
-  const status = consentStatus(modelAnswer, reading);
+  // A number whose latest record is a STOP stays stopped: a call or a chat records the answer declined, marked after
+  // the STOP, and the model is told how texts start again (final review, 2026-12-07). A store that cannot be read here
+  // is left to the append below, which fails closed.
+  let afterStop = false;
+  try {
+    afterStop = store.latest(t.st.appId, number)?.status === 'revoked';
+  } catch {
+    afterStop = false;
+  }
+  const status = afterStop ? 'declined' : consentStatus(modelAnswer, reading);
   const sayLine = b.texts?.consent?.say;
   // Said only where it can still be: a turn the caller has cut into says nothing more.
   const said = status === 'granted' && sayLine !== undefined && !cut(t) ? lineFor(t, sayLine) : undefined;
   const draft = consentDraftOf({
     app: t.st.appId, number, channel: t.st.channel, asked, answered,
-    read: { callId: t.st.callId, turn: t.st.turnIndex, modelAnswer, reading, ...(read.answers === null ? { why: read.why } : {}), ...(said !== undefined ? { said } : {}) },
+    read: { callId: t.st.callId, turn: t.st.turnIndex, modelAnswer, reading, ...(read.answers === null ? { why: read.why } : {}), ...(said !== undefined ? { said } : {}), ...(afterStop ? { afterStop: true as const } : {}) },
   });
   const shown = numberRecorded(number);
   let kept: ConsentRecord;
@@ -1075,7 +1084,7 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
     return error(CONSENT_NOT_KEPT);
   }
   // Kept: what follows (the audit, the trace) failing is the line's own failure, never told to the model as not recorded.
-  const content = consentResult(status, modelAnswer, said);
+  const content = consentResult(status, modelAnswer, said, afterStop);
   await record(t, { type: 'tool_result', detail: { tool: RECORD_TEXT_CONSENT, ok: true, summary: content } });
   await record(t, { type: 'consent', detail: { id: kept.id, number: shown, status: kept.status, source: kept.source } });
   traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'ran');

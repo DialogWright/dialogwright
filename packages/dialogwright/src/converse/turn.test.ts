@@ -4843,6 +4843,42 @@ describe('record_text_consent', () => {
     expect(h.said.at(-1)).toEqual(['Great.', true]);
   });
 
+  it('a yes for a number whose latest record is a STOP is recorded declined, after the STOP, nothing said of it, and the model told the number can text START (final review, 2026-12-07)', async () => {
+    const store = memoryConsentStore();
+    store.append({ app: 'menders', number: CALLER_NUMBER, status: 'revoked', source: 'keyword', asked: '', answered: 'STOP', evidence: { message: 'SM1' } }, Date.parse('2026-11-10T12:00:00Z'));
+    const h = harness([[text(ASK), done()], yes(), [text('Anything else?'), done()]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes, text me.' });
+    const latest = store.latest('menders', CALLER_NUMBER)!;
+    expect(latest).toMatchObject({ status: 'declined', source: 'voice', answered: 'Yes, text me.' });
+    expect(latest.evidence).toMatchObject({ afterStop: true, modelAnswer: 'yes', reading: 0.9 });
+    expect(latest.evidence).not.toHaveProperty('said');
+    // No say line: the record is no grant.
+    expect(h.said.map(([line]) => line)).not.toContain(SAY);
+    const result = s.messages.flatMap((m) => m.content).find((c) => c.type === 'tool_result' && c.id === 't1') as { content: string };
+    expect(result.content).toContain('stopped texts');
+    expect(result.content).toContain('START');
+    expect(h.rows.find((r) => r.type === 'consent')!.detail).toMatchObject({ status: 'declined' });
+    // A no after a STOP is declined as ever, marked after the STOP, and the model told only the fact.
+    const no = memoryConsentStore();
+    no.append({ app: 'menders', number: CALLER_NUMBER, status: 'revoked', source: 'keyword', asked: '', answered: 'STOP', evidence: { message: 'SM1' } }, Date.parse('2026-11-10T12:00:00Z'));
+    const n = harness([[text(ASK), done()], [text('Sure.'), call('t1', 'record_text_consent', { answer: 'no', number: 'caller' }), done('tool')], [text('Anything else?'), done()]], { edit: on, consentStore: no, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.1 } });
+    let t = await upToAsk(n);
+    t = await n.run(t, { kind: 'text', text: 'No thanks.' });
+    expect(no.latest('menders', CALLER_NUMBER)).toMatchObject({ status: 'declined', evidence: expect.objectContaining({ afterStop: true }) });
+    expect((t.messages.flatMap((m) => m.content).find((c) => c.type === 'tool_result' && c.id === 't1') as { content: string }).content).toBe('Recorded: no consent to texts.');
+  });
+
+  it('a say line owed when the answer after its round fails is said before the recovery line (final review, 2026-12-07)', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], [text('Great.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('c1', 'check_availability', { day: FRIDAY }), done('tool')], [timeout]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes, and is Friday open?' });
+    expect(store.latest('menders', CALLER_NUMBER)?.status).toBe('granted');
+    expect(h.said.slice(-3)).toEqual([['Great.', false], [SAY, false], ['Sorry, could you say that again?', true]]);
+    expect(s.failures).toBe(1);
+  });
+
   it('a reading that fails or is late records declined, with why', async () => {
     const failing = fakeJev({ yes: 0.95, no: 0.05 });
     failing.ask = async (req) => {
