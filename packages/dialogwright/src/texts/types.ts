@@ -1,5 +1,5 @@
 import type { AnswerMap, QuestionMap } from '../jev/types';
-import type { TextKeys, TextLimits } from './record';
+import type { ConsentRule, TextKeys, TextLimits } from './record';
 
 /**
  * Texts (SMS and MMS): a capability the server gives an app's code, neutral to any app
@@ -49,8 +49,8 @@ export interface TextReceipt {
   /** The provider's message id (Twilio's "SM...", Telnyx's a UUID), null where it took none (a failure before it answered). */
   readonly id: string | null;
   /**
-   * The provider's status as it answered, `failed`, or `limited` (refused by the sender's abuse limits before
-   * it reached the provider); on Telnyx also `pending` (a text with this key still being sent: not sent
+   * The provider's status as it answered, `failed`, `limited` (refused by the sender's abuse limits before
+   * it reached the provider) or `no-consent` (refused before them: TEXT_CONSENT is required and the number's latest consent is not granted); on Telnyx also `pending` (a text with this key still being sent: not sent
    * again) and `duplicate` (a text Telnyx took before under this key: not sent again), neither a failure.
    */
   readonly status: string;
@@ -160,4 +160,6 @@ export interface TurnTexts {
   readonly keys: TextKeys;
   /** The sender's abuse limits (texts/record.ts TextLimits); absent, none (a test's). */
   readonly limits?: TextLimits;
+  /** The consent rule (texts/record.ts ConsentRule); absent, none: TEXT_CONSENT off. */
+  readonly consent?: ConsentRule;
 }

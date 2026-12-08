@@ -349,7 +349,7 @@ export async function runTurn(session: Session, heard: SessionEvent, opts: RunOp
   const sensitive = digit.digitClass ?? null;
   // The texts this turn's tools send, recorded as they go (the audit's text_sent, the trace's texts).
   const sentTexts: TextRecord[] = [];
-  const texts = opts.texts != null ? recordingTexts(opts.texts.provider, opts.texts.from, opts.texts.keys, (r) => sentTexts.push(r), opts.texts.limits ?? null) : null;
+  const texts = opts.texts != null ? recordingTexts(opts.texts.provider, opts.texts.from, opts.texts.keys, (r) => sentTexts.push(r), opts.texts.limits ?? null, opts.texts.consent) : null;
   const base: TurnContext = {
     nowMs: now(),
     todayIso: opts.todayIso,

@@ -71,11 +71,13 @@ import { diskUsageCache, sweepRetention, type RetentionSettings } from './retent
 import { ConsoleAuth } from './console/auth';
 import { logFileSettingOf, RollingLog, teeProcessOutput } from './logFile';
 import { generatesLines } from '../render/config';
-import { textSettings } from '../texts/settings';
+import { textConsentSettings, textSettings } from '../texts/settings';
+import { consentNumber, fileConsentStore, type ConsentStore } from '../texts/consent';
+import { consentKeyword } from '../texts/consentKeyword';
 import { twilioTextProvider } from '../texts/twilio';
 import { telnyxTextProvider } from '../texts/telnyx';
 import { telnyxPublicKey } from './voice/telnyxSignature';
-import { receivedRecord, recordingTexts, TextKeys, TextLimits, textAuditRow } from '../texts/record';
+import { receivedRecord, recordingTexts, TextKeys, TextLimits, textAuditRow, numberRecorded, type ConsentRule } from '../texts/record';
 import { textDecider } from '../texts/decide';
 import { sameNumber } from '../core/conditions';
 import type { IncomingText, TextProvider, TextRecord, Texts } from '../texts/types';
@@ -351,7 +353,7 @@ function pageTexts(t: TurnTexts, sink: AuditSink): Texts {
   return {
     async send(text) {
       const rows: TextRecord[] = [];
-      const receipt = await recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(r), t.limits ?? null).send(text);
+      const receipt = await recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(r), t.limits ?? null, t.consent).send(text);
       for (const r of rows) await sink.append(text.key ?? PAGE_TEXTS_ID, TEXT_CHANNEL, textAuditRow(r));
       return receipt;
     },
@@ -577,6 +579,18 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
   // with the texts' own (TWILIO_AUTH_TOKEN, TELNYX_PUBLIC_KEY; Telnyx's read for an app that takes texts in
   // and sends none too). With no Telnyx key, every text through Telnyx is refused, and the start says so.
   const textSenders = new Map<string, TurnTexts>();
+  // Consent (TEXT_CONSENT, decided 2026-12-07): an app's mode and its store, one store to a folder (two apps
+  // naming one folder share the object, each keeping its own records under its own id). A STOP or START that
+  // comes in is kept for an app whose mode is not off; with `required` the app's sender also holds to it.
+  const consentStores = new Map<string, ConsentStore>();
+  const consentApps = new Map<string, { mode: 'record' | 'required'; store: ConsentStore }>();
+  for (const a of hosted) {
+    const c = forApp(a.id, () => textConsentSettings(a.env));
+    if (c.mode === 'off') continue;
+    let store = consentStores.get(c.dir!);
+    if (store === undefined) consentStores.set(c.dir!, (store = fileConsentStore(c.dir!)));
+    consentApps.set(a.id, { mode: c.mode, store });
+  }
   let textSecret: string | null = config.providerSecrets.twilio ?? null;
   let telnyxTextKey: string | null = config.providerSecrets.telnyx ?? null;
   let telnyxSends = false;
@@ -595,7 +609,9 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       telnyxSends = true;
       provider = overrides.textProvider ?? telnyxTextProvider({ apiKey: t.apiKey });
     }
-    textSenders.set(a.id, { provider, from: t.from, keys: new TextKeys(), limits: new TextLimits(t.limits, now) });
+    const c = consentApps.get(a.id);
+    const consent: ConsentRule | undefined = c === undefined ? undefined : { mode: c.mode, app: a.id, store: c.store, exempt: t.limits.exempt };
+    textSenders.set(a.id, { provider, from: t.from, keys: new TextKeys(), limits: new TextLimits(t.limits, now), ...(consent !== undefined ? { consent } : {}) });
     const through = provider.id === 'twilio' ? 'Twilio\'s Messages API' : provider.id === 'telnyx' ? 'Telnyx\'s Messaging API' : provider.id;
     log(`${tag(a.id)}texts: sent from ...${lastFour(t.from)} through ${through}; texts that come in: ${MESSAGES_PATHS[t.provider]}`);
   }
@@ -1207,9 +1223,22 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     // What the hook did, in order: each text it sent, and each asking of the decision model (ctx.decide).
     const rows: AuditDraft[] = [];
     const t = textsOf(a.id);
-    const texts = t !== null ? recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(textAuditRow(r)), t.limits) : null;
+    const texts = t !== null ? recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(textAuditRow(r)), t.limits, t.consent) : null;
     log(`${webhook} ${m.id} from ...${lastFour(m.from)}${host ? ` (app ${a.id})` : ''}: ${m.body.length} characters, ${m.media.length} media${mediaDropped > 0 ? `, ${mediaDropped} not at the provider's own URLs dropped` : ''}`);
     await sink.append(m.id, TEXT_CHANNEL, textAuditRow(receivedRecord(m, { mediaDropped })));
+    // A STOP or START (the whole text, and only those words) is kept as a fact of its own, before the app's
+    // hook sees the text; the carrier answers it itself, so nothing is sent back here.
+    const asked = consentApps.get(a.id);
+    const keyword = asked !== undefined ? consentKeyword(m.body) : null;
+    const from = consentNumber(m.from);
+    if (asked !== undefined && keyword !== null && from !== null) {
+      try {
+        const r = asked.store.append({ app: a.id, number: from, status: keyword, source: 'keyword', asked: '', answered: m.body, evidence: { message: m.id, provider: m.provider } }, now());
+        await sink.append(m.id, TEXT_CHANNEL, { type: 'consent', detail: { id: r.id, number: numberRecorded(from), status: r.status, source: r.source } });
+      } catch (err) {
+        log(`${webhook} ${m.id}${host ? ` (app ${a.id})` : ''}: the consent store could not keep a ${keyword === 'revoked' ? 'STOP' : 'START'} (${err instanceof Error ? err.message : 'error'}): the next text is held by the record as it stands`);
+      }
+    }
     try {
       const decide = textDecider(clientOf(a.id), thresholds.JEV_TIMEOUT_MS, m, (row) => rows.push(row), now);
       // An agent app's hook has no systems: its code is its actions' (TextContext.sys undefined).

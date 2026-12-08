@@ -13,7 +13,10 @@ import { telnyxPublicKey } from '../server/voice/telnyxSignature';
  * texts were a capability. And the sender's abuse limits (the design's call 46): TEXT_LIMIT_PER_NUMBER
  * texts to one number in 24 hours (default 3) and TEXT_LIMIT_PER_HOUR texts in all in an hour (default 20),
  * each per app; TEXT_LIMIT_EXEMPT, the numbers the per-number limit does not hold (the business's own
- * phones), default none.
+ * phones), default none. And TEXT_CONSENT (decided 2026-12-07): `off` (default: as before), `record` (a STOP or
+ * START text that comes in is kept in the consent store, texts not held to it) or `required` (also: a text to
+ * a number whose latest consent is not `granted` is refused, status `no-consent`), the store's folder
+ * TEXT_CONSENT_DIR, with no default: `record` and `required` refuse to start without it. Each per app.
  */
 export type TextSettings = TwilioTextSettings | TelnyxTextSettings;
 
@@ -51,6 +54,25 @@ export interface TextLimitSettings {
   readonly perHour: number;
   /** Numbers (E.164) the per-number limit does not hold: the business's own phones. They count toward the hour's. */
   readonly exempt: readonly string[];
+}
+
+/** What the sender does about consent (TEXT_CONSENT). */
+export type TextConsentMode = 'off' | 'record' | 'required';
+
+/** TEXT_CONSENT and TEXT_CONSENT_DIR: the mode, and the consent store's folder (null with `off` and none given). */
+export interface TextConsentSettings {
+  readonly mode: TextConsentMode;
+  readonly dir: string | null;
+}
+
+/** The consent settings from `env`; throws, naming the setting, on one the server would refuse. */
+export function textConsentSettings(env: Readonly<Record<string, string | undefined>>): TextConsentSettings {
+  const raw = (env.TEXT_CONSENT?.trim() ?? '').toLowerCase();
+  if (raw !== '' && raw !== 'off' && raw !== 'record' && raw !== 'required') throw new Error('TEXT_CONSENT is off, record or required: write whether texts are held to the consent store (required), only STOP and START kept (record), or neither (off, the default)');
+  const mode: TextConsentMode = raw === '' ? 'off' : raw;
+  const dir = env.TEXT_CONSENT_DIR?.trim() ?? '';
+  if (mode !== 'off' && dir === '') throw new Error(`TEXT_CONSENT is ${mode}, but TEXT_CONSENT_DIR is unset: write the folder the consent records are kept in (one per app inside it), and keep it where a restart and a deploy leave it`);
+  return { mode, dir: dir === '' ? null : dir };
 }
 
 /** The defaults of the abuse limits: 3 texts to one number a day, 20 an hour in all. */

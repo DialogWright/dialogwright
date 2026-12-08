@@ -1,7 +1,8 @@
 import type { AuditDraft } from '../audit/types';
 import { lastFour } from '../core/callerNumber';
 import { sameNumber } from '../core/conditions';
-import type { TextLimitSettings } from './settings';
+import { consentNumber, type ConsentStore } from './consent';
+import type { TextConsentMode, TextLimitSettings } from './settings';
 import type { IncomingText, OutgoingText, TextProvider, TextReceipt, TextRecord, Texts } from './types';
 
 /** How many texts' keys a server keeps, so a send repeated with its key is not sent twice (the oldest let go first). */
@@ -76,19 +77,48 @@ export function textAuditRow(r: TextRecord): AuditDraft {
   return { type: r.direction === 'sent' ? 'text_sent' : 'text_received', detail };
 }
 
+/** The rule at the sender (TEXT_CONSENT): with `required`, a text goes only to a number whose latest consent in `store` is granted. */
+export interface ConsentRule {
+  readonly mode: TextConsentMode;
+  readonly app: string;
+  readonly store: ConsentStore;
+  /** Numbers not held to it (TEXT_LIMIT_EXEMPT: the business's own phones). */
+  readonly exempt: readonly string[];
+}
+
+/** Why a text to `to` is refused for want of consent, or null where it may go. A store that cannot be read is no consent. */
+function noConsent(rule: ConsentRule | undefined, to: string): string | null {
+  if (rule === undefined || rule.mode !== 'required') return null;
+  if (rule.exempt.some((n) => sameNumber(to, n))) return null;
+  const number = consentNumber(to);
+  if (number === null) return 'no consent on record';
+  try {
+    return rule.store.latest(rule.app, number)?.status === 'granted' ? null : 'no consent on record';
+  } catch {
+    return 'consent store unreadable';
+  }
+}
+
 /**
  * The sender an app's code is given (Texts): `provider` from `from`, each text recorded through `record`
  * as it is sent, a text with a key it has sent before not sent again (`keys`). A provider that throws is a
  * failed receipt, never a throw into the app's code.
  */
-export function recordingTexts(provider: TextProvider, from: string, keys: TextKeys, record: (r: TextRecord) => void, limits: TextLimits | null = null): Texts {
+export function recordingTexts(provider: TextProvider, from: string, keys: TextKeys, record: (r: TextRecord) => void, limits: TextLimits | null = null, consent?: ConsentRule): Texts {
   return {
     async send(text: OutgoingText): Promise<TextReceipt> {
       const before = text.key !== undefined ? keys.get(text.key) : undefined;
-      if (before !== undefined && before.status !== 'failed' && before.status !== 'limited') {
+      if (before !== undefined && before.status !== 'failed' && before.status !== 'limited' && before.status !== 'no-consent') {
         const repeat: TextReceipt = { ...before, repeat: true };
         record(sentRecord(provider.id, text, repeat));
         return repeat;
+      }
+      // No consent (TEXT_CONSENT required): refused before the limits, so it is not counted, recorded, never retried.
+      const unconsented = noConsent(consent, text.to);
+      if (unconsented !== null) {
+        const refused: TextReceipt = { id: null, status: 'no-consent', error: unconsented };
+        record(sentRecord(provider.id, text, refused));
+        return refused;
       }
       // Over an abuse limit: refused before the provider, recorded `limited`, never retried.
       const over = limits?.take(text.to) ?? null;
@@ -103,7 +133,7 @@ export function recordingTexts(provider: TextProvider, from: string, keys: TextK
       } catch (err) {
         receipt = { id: null, status: 'failed', error: err instanceof Error ? err.name : 'error' };
       }
-      if (text.key !== undefined && receipt.status !== 'failed' && receipt.status !== 'limited') keys.set(text.key, receipt);
+      if (text.key !== undefined && receipt.status !== 'failed' && receipt.status !== 'limited' && receipt.status !== 'no-consent') keys.set(text.key, receipt);
       record(sentRecord(provider.id, text, receipt));
       return receipt;
     },

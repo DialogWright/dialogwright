@@ -10,6 +10,7 @@ import type { App } from '../core/app/types';
 import { routedApp } from '../testing/routed/app';
 import { HeuristicStubClient } from '../jev/heuristicStub';
 import { fakeTextProvider } from '../texts/record';
+import { fileConsentStore } from '../texts/consent';
 import type { IncomingText, TextContext } from '../texts/types';
 import { noulValue, type AnswerMap } from '../jev/types';
 
@@ -31,6 +32,7 @@ const app: App = {
   async onText(m, ctx) {
     received.push({ m, ctx });
     if (m.body.startsWith('yes')) decided.push(await ctx.decide({ confirmsYes: { type: 'noul', instructions: 'Does the reply say yes to the offer it answers?' } }, { offer: 'Reply to accept.' }));
+    if (m.body === 'ping') await ctx.texts?.send({ to: m.from, body: 'pong' });
     await ctx.texts?.send({ to: ctx.env('DESK_PHONE') ?? '', body: `From ...${m.from.slice(-4)}: ${m.body}`, media: m.media.map((x) => x.url) });
   },
 };
@@ -162,5 +164,82 @@ describe('POST /messages/twilio', () => {
     expect(received[0]!.ctx.texts).toBeUndefined();
     expect(provider.sent).toEqual([]);
     await vi.waitFor(() => expect(auditRows(audit).map((x) => x.type)).toEqual(['text_received']));
+  });
+});
+
+describe('TEXT_CONSENT', () => {
+  const ping = (n: number, body: string, from = '+15555550177') => ({ ...PHOTO, MessageSid: `SM${String(n).padStart(32, '0')}`, From: from, Body: body, NumMedia: '0' });
+  const consentEnv = (): { dir: string; env: Env } => {
+    const dir = mkdtempSync(join(tmpdir(), 'consent-'));
+    dirs.push(dir);
+    return { dir, env: { TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: dir, TEXT_LIMIT_EXEMPT: DESK } };
+  };
+  const sentTo = (audit: string) => auditRows(audit).filter((x) => x.type === 'text_sent' && x.detail.number === '...0177').map((x) => x.detail.status);
+
+  it('STOP refuses the next text and START allows it again', async () => {
+    const { dir, env } = consentEnv();
+    const store = fileConsentStore(dir);
+    store.append({ app: 'routed', number: '+15555550177', status: 'granted', source: 'web', asked: 'a', answered: 'b', evidence: {} }, Date.now());
+    const { base, audit, provider } = await start(env);
+    await post(base, ping(1, 'ping'));
+    await vi.waitFor(() => expect(sentTo(audit)).toEqual(['queued']));
+    await post(base, ping(2, 'STOP'));
+    await vi.waitFor(() => expect(store.latest('routed', '+15555550177')?.status).toBe('revoked'));
+    await post(base, ping(3, 'ping'));
+    await vi.waitFor(() => expect(sentTo(audit)).toEqual(['queued', 'no-consent']));
+    await post(base, ping(4, ' Start '));
+    await vi.waitFor(() => expect(store.latest('routed', '+15555550177')?.status).toBe('granted'));
+    await post(base, ping(5, 'ping'));
+    await vi.waitFor(() => expect(sentTo(audit)).toEqual(['queued', 'no-consent', 'queued']));
+    expect(provider.sent.filter((s) => s.body === 'pong')).toHaveLength(2);
+    // The keyword is recorded: source keyword, the words answered, and an audit row with the number by its last four.
+    const rec = store.latest('routed', '+15555550177')!;
+    expect(rec).toMatchObject({ source: 'keyword', asked: '', answered: ' Start ' });
+    const rows = auditRows(audit).filter((x) => x.type === 'consent');
+    expect(rows.map((x) => x.detail.status)).toEqual(['revoked', 'granted']);
+    expect(rows[0]).toMatchObject({ callId: ping(2, '').MessageSid, channel: 'sms', detail: { number: '...0177', source: 'keyword' } });
+    expect(JSON.stringify(rows)).not.toContain('5555550177');
+    // The text is handed to the app as before.
+    expect(received.map((r) => r.m.body)).toContain('STOP');
+  });
+
+  it('each STOP is a record of its own', async () => {
+    const { dir, env } = consentEnv();
+    const store = fileConsentStore(dir);
+    const { base } = await start(env);
+    await post(base, ping(1, 'stop'));
+    await post(base, ping(2, 'STOP'));
+    await vi.waitFor(() => expect(store.history('routed', '+15555550177')).toHaveLength(2));
+    expect(store.history('routed', '+15555550177').map((r) => r.status)).toEqual(['revoked', 'revoked']);
+  });
+
+  it('record keeps STOP and sends as before', async () => {
+    const { dir } = consentEnv();
+    const store = fileConsentStore(dir);
+    const { base, audit, provider } = await start({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: dir });
+    await post(base, ping(1, 'STOP'));
+    await post(base, ping(2, 'ping'));
+    await vi.waitFor(() => expect(sentTo(audit)).toEqual(['queued']));
+    expect(store.latest('routed', '+15555550177')?.status).toBe('revoked');
+    expect(provider.sent.some((s) => s.body === 'pong')).toBe(true);
+  });
+
+  it('off records nothing and a "yes" is no opt-in', async () => {
+    const { dir } = consentEnv();
+    const { base, audit } = await start();
+    await post(base, ping(1, 'STOP'));
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(auditRows(audit).some((x) => x.type === 'consent')).toBe(false);
+    const on = consentEnv();
+    await running?.close();
+    const second = await start(on.env);
+    await post(second.base, ping(2, 'yes'));
+    await vi.waitFor(() => expect(received.length).toBeGreaterThan(1));
+    expect(fileConsentStore(on.dir).latest('routed', '+15555550177')).toBeNull();
+    void dir;
+  });
+
+  it('the server refuses to start with TEXT_CONSENT on and no TEXT_CONSENT_DIR', async () => {
+    await expect(start({ TEXT_CONSENT: 'required' })).rejects.toThrow(/TEXT_CONSENT_DIR/);
   });
 });
