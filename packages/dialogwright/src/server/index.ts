@@ -583,13 +583,13 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
   // naming one folder share the object, each keeping its own records under its own id). A STOP or START that
   // comes in is kept for an app whose mode is not off; with `required` the app's sender also holds to it.
   const consentStores = new Map<string, ConsentStore>();
-  const consentApps = new Map<string, { mode: 'record' | 'required'; store: ConsentStore }>();
+  const consentApps = new Map<string, { mode: 'record' | 'required'; store: ConsentStore; held: Set<string> }>();
   for (const a of hosted) {
     const c = forApp(a.id, () => textConsentSettings(a.env));
     if (c.mode === 'off') continue;
     let store = consentStores.get(c.dir!);
     if (store === undefined) consentStores.set(c.dir!, (store = fileConsentStore(c.dir!)));
-    consentApps.set(a.id, { mode: c.mode, store });
+    consentApps.set(a.id, { mode: c.mode, store, held: new Set() });
   }
   let textSecret: string | null = config.providerSecrets.twilio ?? null;
   let telnyxTextKey: string | null = config.providerSecrets.telnyx ?? null;
@@ -610,7 +610,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       provider = overrides.textProvider ?? telnyxTextProvider({ apiKey: t.apiKey });
     }
     const c = consentApps.get(a.id);
-    const consent: ConsentRule | undefined = c === undefined ? undefined : { mode: c.mode, app: a.id, store: c.store, exempt: t.limits.exempt };
+    const consent: ConsentRule | undefined = c === undefined ? undefined : { mode: c.mode, app: a.id, store: c.store, exempt: t.limits.exempt, held: c.held };
     textSenders.set(a.id, { provider, from: t.from, keys: new TextKeys(), limits: new TextLimits(t.limits, now), ...(consent !== undefined ? { consent } : {}) });
     const through = provider.id === 'twilio' ? 'Twilio\'s Messages API' : provider.id === 'telnyx' ? 'Telnyx\'s Messaging API' : provider.id;
     log(`${tag(a.id)}texts: sent from ...${lastFour(t.from)} through ${through}; texts that come in: ${MESSAGES_PATHS[t.provider]}`);
@@ -1234,9 +1234,12 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     if (asked !== undefined && keyword !== null && from !== null) {
       try {
         const r = asked.store.append({ app: a.id, number: from, status: keyword, source: 'keyword', asked: '', answered: m.body, evidence: { message: m.id, provider: m.provider } }, now());
+        if (keyword === 'granted') asked.held.delete(from);
         await sink.append(m.id, TEXT_CHANNEL, { type: 'consent', detail: { id: r.id, number: numberRecorded(from), status: r.status, source: r.source } });
       } catch (err) {
-        log(`${webhook} ${m.id}${host ? ` (app ${a.id})` : ''}: the consent store could not keep a ${keyword === 'revoked' ? 'STOP' : 'START'} (${err instanceof Error ? err.message : 'error'}): the next text is held by the record as it stands`);
+        // A STOP not kept must still stop the texts: the number is held in memory (the sender's rule asks it first).
+        if (keyword === 'revoked') asked.held.add(from);
+        log(`${webhook} ${m.id}${host ? ` (app ${a.id})` : ''}: the consent store could not keep a ${keyword === 'revoked' ? 'STOP' : 'START'} (${err instanceof Error ? err.message : 'error'}): ${keyword === 'revoked' ? `...${from.slice(-4)} is held from texts (with TEXT_CONSENT required) until a START is recorded or the server restarts` : 'the number stays as its record says'}`);
       }
     }
     try {

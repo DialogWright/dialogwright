@@ -50,8 +50,10 @@ export interface TextReceipt {
   readonly id: string | null;
   /**
    * The provider's status as it answered, `failed`, `limited` (refused by the sender's abuse limits before
-   * it reached the provider) or `no-consent` (refused before them: TEXT_CONSENT is required and the number's latest consent is not granted); on Telnyx also `pending` (a text with this key still being sent: not sent
-   * again) and `duplicate` (a text Telnyx took before under this key: not sent again), neither a failure.
+   * it reached the provider) or `no-consent` (refused before them: TEXT_CONSENT is required and the
+   * number's latest consent is not granted); on Telnyx also `pending` (a text with this key still being
+   * sent: not sent again) and `duplicate` (a text Telnyx took before under this key: not sent again),
+   * neither a failure.
    */
   readonly status: string;
   /** Why it failed, safe to record (the provider's error code and message, never a key or the body). */

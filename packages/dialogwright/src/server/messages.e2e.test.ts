@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, type RunningServer } from './index';
@@ -201,6 +201,30 @@ describe('TEXT_CONSENT', () => {
     expect(JSON.stringify(rows)).not.toContain('5555550177');
     // The text is handed to the app as before.
     expect(received.map((r) => r.m.body)).toContain('STOP');
+  });
+
+  it('a STOP the store cannot keep still holds the number from texts, until a START is recorded', async () => {
+    const { dir, env } = consentEnv();
+    const store = fileConsentStore(dir);
+    store.append({ app: 'routed', number: '+15555550177', status: 'granted', source: 'web', asked: 'a', answered: 'b', evidence: {} }, Date.now());
+    const day = join(dir, 'routed', readdirSync(join(dir, 'routed'))[0]!);
+    const { base, audit } = await start(env);
+    chmodSync(day, 0o400);
+    try {
+      await post(base, ping(1, 'STOP'));
+      await vi.waitFor(() => expect(received.map((r) => r.m.body)).toContain('STOP'));
+      expect(store.latest('routed', '+15555550177')?.status).toBe('granted');
+      await post(base, ping(2, 'ping'));
+      await vi.waitFor(() => expect(sentTo(audit)).toEqual(['no-consent']));
+      chmodSync(day, 0o600);
+      await post(base, ping(3, 'start'));
+      await vi.waitFor(() => expect(store.latest('routed', '+15555550177')?.status).toBe('granted'));
+      await vi.waitFor(() => expect(auditRows(audit).filter((x) => x.type === 'consent')).toHaveLength(1));
+      await post(base, ping(4, 'ping'));
+      await vi.waitFor(() => expect(sentTo(audit)).toEqual(['no-consent', 'queued']));
+    } finally {
+      chmodSync(day, 0o600);
+    }
   });
 
   it('each STOP is a record of its own', async () => {

@@ -91,6 +91,21 @@ describe('TEXT_CONSENT at the sender', () => {
   });
 });
 
+describe('numbers held after a STOP that could not be kept', () => {
+  it('a held number is refused under required whatever the store says, until it is let go', async () => {
+    const store = memoryConsentStore();
+    grant(store);
+    const held = new Set<string>();
+    const provider = fakeTextProvider();
+    const texts = recordingTexts(provider, FROM, new TextKeys(), () => {}, null, { mode: 'required', app: 'shop', store, exempt: [], held });
+    expect((await texts.send({ to: NUMBER, body: 'a' })).status).toBe('queued');
+    held.add(NUMBER);
+    expect((await texts.send({ to: NUMBER, body: 'b' })).status).toBe('no-consent');
+    held.delete(NUMBER);
+    expect((await texts.send({ to: NUMBER, body: 'c' })).status).toBe('queued');
+  });
+});
+
 describe('the settings', () => {
   it('TEXT_CONSENT defaults to off; record and required need TEXT_CONSENT_DIR', () => {
     expect(textConsentSettings({})).toEqual({ mode: 'off', dir: null });

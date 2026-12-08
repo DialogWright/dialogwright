@@ -84,6 +84,8 @@ export interface ConsentRule {
   readonly store: ConsentStore;
   /** Numbers not held to it (TEXT_LIMIT_EXEMPT: the business's own phones). */
   readonly exempt: readonly string[];
+  /** Numbers (E.164) whose STOP could not be kept: held from texts until a START is recorded, whatever the store says. */
+  readonly held?: ReadonlySet<string>;
 }
 
 /** Why a text to `to` is refused for want of consent, or null where it may go. A store that cannot be read is no consent. */
@@ -92,6 +94,7 @@ function noConsent(rule: ConsentRule | undefined, to: string): string | null {
   if (rule.exempt.some((n) => sameNumber(to, n))) return null;
   const number = consentNumber(to);
   if (number === null) return 'no consent on record';
+  if (rule.held?.has(number)) return 'held after a STOP not recorded';
   try {
     return rule.store.latest(rule.app, number)?.status === 'granted' ? null : 'no consent on record';
   } catch {
