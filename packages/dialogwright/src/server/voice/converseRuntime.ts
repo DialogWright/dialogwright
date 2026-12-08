@@ -8,6 +8,7 @@ import { E164 } from '../../core/numberLocales';
 import { localDateIso } from '../../core/localDate';
 import { endFrame, textFrame, type EndFrame, type InboundFrame, type OutboundFrame, type TextFrame } from '../../channel/relay/frames';
 import { textEstimateMs } from '../../channel/playbackEstimate';
+import { DEFAULT_MIN_SPEECH_MS } from '../../channel/voiceProviders';
 import { readsPlaybackEvents } from './registry';
 import type { PlaybackEvent } from './provider';
 import type { VoiceIo } from './io';
@@ -41,7 +42,8 @@ import type { ConverseCallEntry } from '../sessions';
  *   since it began, else the sentences whose estimated playback ended before they began to speak), and
  *   whether they began to speak before it began. Twilio's `interrupt` is a cut-in; on Telnyx only the caller
  *   heard speaking (`clientSpeaking: on`) while the line plays, or before the reply's last line is reported
- *   played, is, never an `interrupt` alone (Telnyx sends them with no caller speaking). Where the carrier
+ *   played, is, never an `interrupt` alone (Telnyx sends them with no caller speaking), and only once it has lasted
+ *   MIN_SPEECH_MS or words come (Unsure: a shorter run is a blip of noise; a live call, 2026-12-08). Where the carrier
  *   reports its playback, the caller began before the reply unless it reported the reply begun first: its
  *   events' order is not trusted to fail open (clientSpeaking has come before agentSpeaking on).
  * - Keys are logged and otherwise ignored (plan ruling 5); a partial prompt only marks when the caller began.
@@ -78,6 +80,12 @@ export interface ConverseVoiceDeps {
   onTurnEnd?: (callId: string) => void;
   /** Called with what the check after speaking was sent for a reply and what it read (ConverseDeps.onClaimsRead), as a converse chat's. Absent on a deployment. */
   onClaimsRead?: ConverseDeps['onClaimsRead'];
+  /**
+   * MIN_SPEECH_MS (ServerConfig.minSpeechMs, default DEFAULT_MIN_SPEECH_MS): how long the caller heard speaking (Telnyx's
+   * clientSpeaking) must last, with no words yet, to count as speech: a cut-in over the line, the start of what they say.
+   * A shorter run is a blip of noise. 0 counts every start, as before.
+   */
+  minSpeechMs?: number;
 }
 
 export interface ConverseVoiceRuntime {
@@ -215,6 +223,27 @@ interface Live {
   speechSigns: number;
   /** When the caller was last heard beginning to speak (Telnyx's clientSpeaking on), while they are; null: not speaking. */
   speakingSince: number | null;
+  /** The caller heard speaking whose run has not yet lasted MIN_SPEECH_MS (a blip, unless it does or words come); null: none. */
+  unsure: Unsure | null;
+}
+
+/**
+ * The caller heard speaking (Telnyx's clientSpeaking on) not yet known to be speech: it counts once it has lasted
+ * MIN_SPEECH_MS, or words come (a partial or final prompt), and a stop before that is a blip of noise that counts for
+ * nothing. What it would have done at its start waits: a cut-in where it began over the line, and what the carrier
+ * reported played since, which is not counted where it proves to be speech (the reply's state at its start, kept).
+ */
+interface Unsure {
+  at: number;
+  /** It began over the line: speech that counts is a cut-in. */
+  over: boolean;
+  /** The reply playing as it began, and what of it was reported played and begun then; null: none. */
+  reply: Reply | null;
+  played: string;
+  began: boolean;
+  /** Whether the caller's speech had begun before it (Live.speechAt was set): reports since were not counted then either. */
+  speaking: boolean;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -351,13 +380,14 @@ const SILENT: Out = { say() {}, end() {} };
 
 export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRuntime {
   const { now } = deps;
+  const minSpeechMs = deps.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS;
   const log = deps.log ?? (() => {});
   const lives = new Map<string, Live>();
 
   const liveOf = (e: ConverseCallEntry): Live => {
     let l = lives.get(e.callSid);
     if (l === undefined) {
-      l = { io: null, running: null, reply: null, speechAt: null, agentSpeaking: false, reports: false, unmasked: false, correction: null, generation: 0, scrubs: [], ignored: [], run: null, prevRun: null, callerSpeaking: false, sentLines: [], silenceTimer: null, silences: 0, entry: e, speechSigns: 0, speakingSince: null };
+      l = { io: null, running: null, reply: null, speechAt: null, agentSpeaking: false, reports: false, unmasked: false, correction: null, generation: 0, scrubs: [], ignored: [], run: null, prevRun: null, callerSpeaking: false, sentLines: [], silenceTimer: null, silences: 0, entry: e, speechSigns: 0, speakingSince: null, unsure: null };
       lives.set(e.callSid, l);
     }
     l.entry = e;
@@ -548,6 +578,44 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       if (interrupted !== undefined) r.interrupted = interrupted;
     }
     l.running?.ac.abort();
+  };
+
+  /**
+   * The caller heard speaking counts as speech (Unsure): it lasted MIN_SPEECH_MS, or words came. Its start is when the
+   * caller began, what was reported played since is not counted (as at its start), and over the line it is a cut-in.
+   */
+  const speechCounts = (l: Live): void => {
+    const u = l.unsure;
+    if (u === null) return;
+    clearTimeout(u.timer);
+    l.unsure = null;
+    if (!u.speaking && l.speechAt === null) {
+      if (u.reply !== null && u.reply === l.reply) {
+        u.reply.played = u.played;
+        u.reply.began = u.began;
+      }
+      l.speechAt = u.at;
+    }
+    if (u.over && u.reply === l.reply) cutIn(l);
+    else dropCorrection(l);
+  };
+
+  /** The call is gone: the caller heard speaking is not waited on. */
+  const forgetUnsure = (l: Live): void => {
+    if (l.unsure !== null) clearTimeout(l.unsure.timer);
+    l.unsure = null;
+  };
+
+  /** The caller heard speaking stopped before it counted (MIN_SPEECH_MS): a blip of noise, which counts for nothing. */
+  const blipOver = (l: Live): void => {
+    const u = l.unsure;
+    if (u === null) return;
+    if (now() - u.at >= minSpeechMs) {
+      speechCounts(l);
+      return;
+    }
+    clearTimeout(u.timer);
+    l.unsure = null;
   };
 
   /** A line sent, kept to match a carrier's report of it against (a few kept). */
@@ -922,7 +990,10 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
     io.record('log', { ended: why ?? (by === 'handoff' ? 'handoff' : ended) });
     io.publish({ type: 'ended', callSid: e.callSid, at: now(), reason });
     const gone = lives.get(e.callSid);
-    if (gone !== undefined) clearSilence(gone);
+    if (gone !== undefined) {
+      clearSilence(gone);
+      forgetUnsure(gone);
+    }
     lives.delete(e.callSid);
     const completed = (e.session.done ?? []).map((d) => d.action);
     // A call put through goes to the business's transfer number (http.ts dials any end not `completed`): the handoff's end
@@ -1007,6 +1078,8 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       io.record('in', loggedIn(frame));
       switch (frame.type) {
         case 'prompt':
+          // Words: the caller heard speaking before them counts as speech, however short (Unsure).
+          if (!frame.last || frame.voicePrompt.trim() !== '') speechCounts(l);
           // A partial prompt marks only when the caller began.
           if (!frame.last) {
             l.speechAt ??= now();
@@ -1017,8 +1090,10 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
             armSilence(entry, l);
             return;
           }
-          // An empty final says nothing, but ends the run of signs before it, as words do.
+          // An empty final says nothing, but ends the run of signs before it, as words do; the caller heard speaking not yet
+          // counted became no words: a blip.
           if (frame.voicePrompt.trim() === '') {
+            forgetUnsure(l);
             l.speechAt = null;
             signsSaid(l);
             armSilence(entry, l);
@@ -1060,14 +1135,28 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
         // No silence while the caller is heard speaking; it starts again when they stop.
         armSilence(entry, l);
         sign(l, ev.speaking ? 'on' : 'off');
-        if (!ev.speaking) return;
-        l.speechAt ??= now();
+        if (!ev.speaking) {
+          blipOver(l);
+          return;
+        }
         // Fail closed on the events' order: speech while a reply's last line is not reported played is a cut-in,
         // whether or not agentSpeaking on came first (Telnyx has sent clientSpeaking 24 ms after a reply, before it).
         // A held read-back whose hold has ended (its report, the voice stopping, or the ceiling) has played: speech after it is no cut-in.
         const heldOver = r !== null && r.held !== null && (heldEnd(l) ?? Infinity) <= now();
-        if (l.agentSpeaking || (unplayed(r) && !heldOver)) cutIn(l);
-        else dropCorrection(l);
+        const over = l.agentSpeaking || (unplayed(r) && !heldOver);
+        if (minSpeechMs === 0) {
+          l.speechAt ??= now();
+          if (over) cutIn(l);
+          else dropCorrection(l);
+          return;
+        }
+        // Speech, not a blip (MIN_SPEECH_MS): it counts once it has lasted that long, or words come (speechCounts).
+        // A live call (2026-12-08): a clientSpeaking on and off in the same millisecond, 12 s into a read-back that
+        // played on to its end, cut it in on, so the caller's yes after it confirmed nothing.
+        if (l.unsure === null) {
+          const timer = setTimeout(() => speechCounts(l), minSpeechMs);
+          l.unsure = { at: now(), over, reply: r, played: r?.played ?? '', began: r?.began ?? false, speaking: l.speechAt !== null, timer };
+        }
         return;
       }
       // A held read-back plays on whatever the caller says over it: its playback counts as it is reported.
@@ -1173,6 +1262,7 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       if (l === undefined) return;
       dropCorrection(l);
       clearSilence(l);
+      forgetUnsure(l);
       lives.delete(callSid);
     },
 
@@ -1182,6 +1272,7 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       if (l !== undefined) {
         dropCorrection(l);
         clearSilence(l);
+        forgetUnsure(l);
         l.running?.ac.abort();
         await l.running?.done;
       }

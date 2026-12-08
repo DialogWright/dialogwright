@@ -255,7 +255,8 @@ export interface ServerConfig {
   /**
    * MIN_SPEECH_MS, 0 to 2000, default 300 (DEFAULT_MIN_SPEECH_MS, the maintainer's decision, 2026-11-10): on a
    * carrier that reports the caller's voice, how long a run of their reported speech must last to count as
-   * their coming back in (above) and as the start of the speech a final prompt carries (SPEECH_OVER_LINE); a
+   * their coming back in (above), as the start of the speech a final prompt carries (SPEECH_OVER_LINE) and as a cut-in on
+   * an agent app's reply (2026-12-08); a
    * shorter one is a blip of noise. 0 counts every start, as before. Optional in the type only (absent reads
    * as the default).
    */

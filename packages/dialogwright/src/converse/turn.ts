@@ -1955,6 +1955,13 @@ const ONLY_THE_READ_BACK = 'Nothing is done until the caller hears the action\'s
 const NOT_IN = 'The change is not in: the caller must not be told it is, or thanked for confirming it (rule 3).';
 
 /**
+ * Told with a read-back the caller spoke over: calling the action again is all it takes, since the line reads it back
+ * itself. A live call (2026-12-08): told only to call it again, the model said the details in its own words first, so
+ * the caller heard them twice in a row, the line's read-back after the model's.
+ */
+const READ_BACK_BY_THE_LINE = 'The line reads the details back to the caller itself the moment you call the action again: never say them yourself, nor that you will read them back.';
+
+/**
  * The same, where the decision model read the answer and did not read a clear yes: why the line did not take it, and
  * that the caller's own words say what is left to take up with them.
  */
@@ -2102,7 +2109,7 @@ async function answered(t: Turn, sp: Speaker, said: string, heard: Heard | undef
     traceTool(t, spec, p.action, p.params, 'notConfirmed', 'the caller spoke over the read-back');
     keepUnsent(t, p);
     keepUnheard(t, p);
-    add(t.st, 'user', [{ type: 'tool_result', id: p.id, content: refused(t, p.action, `${readLine} Not done: nothing was changed, booked or sent. The caller spoke over the read-back before it finished, so it is not confirmed. They said: "${words}" ${ONLY_THE_READ_BACK} ${NOT_IN}`) }]);
+    add(t.st, 'user', [{ type: 'tool_result', id: p.id, content: refused(t, p.action, `${readLine} Not done: nothing was changed, booked or sent. The caller spoke over the read-back before it finished, so it is not confirmed. They said: "${words}" ${ONLY_THE_READ_BACK} ${READ_BACK_BY_THE_LINE} ${NOT_IN}`) }]);
     return 'notRun';
   }
   // Stopped before the decision model is asked: the caller went on speaking, and nothing runs.

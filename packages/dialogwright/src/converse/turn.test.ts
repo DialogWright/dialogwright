@@ -777,6 +777,7 @@ const ONLY_THE_READ_BACK_WORDS = 'Nothing is done until the caller hears the act
 /** What a read-back answered and not read as a clear yes tells the model after the caller's words, pinned as it is said. */
 /** What every other answer to a read-back not confirmed (spoken over, not read, the caller went on) tells the model after their words. */
 const NOT_IN_WORDS = 'The change is not in: the caller must not be told it is, or thanked for confirming it (rule 3).';
+const READ_BACK_BY_THE_LINE_WORDS = 'The line reads the details back to the caller itself the moment you call the action again: never say them yourself, nor that you will read them back.';
 const NOT_A_CLEAR_YES_WORDS = 'The line did not read their answer as a clear yes to all of it, so the change is not in: the caller must not be told it is, or thanked for confirming it (rule 3). Where their words show what they were unsure of, that is what to take up with them.';
 
 /** The test business's book read-back, and its short read-back of a correction (readBackChange) with a phrase for each of `phrases`. */
@@ -4270,7 +4271,8 @@ describe('converseTurn: what the caller heard', () => {
     expect(lastMessage(h)).toContain('The caller spoke over the read-back before it finished, so it is not confirmed. They said: \\"yes\\"');
     expect(h.rows.map((r) => r.type)).not.toContain('confirmed');
     expect(h.traces.at(-1)!.tools).toEqual([expect.objectContaining({ name: 'book', outcome: 'notConfirmed' })]);
-    expect(lastMessage(h)).toContain(`${ONLY_THE_READ_BACK_WORDS} ${NOT_IN_WORDS}`.replace(/"/g, '\\"'));
+    // Told the line reads it back itself, so the model calls the action again rather than saying the details (a live call, 2026-12-08).
+    expect(lastMessage(h)).toContain(`${ONLY_THE_READ_BACK_WORDS} ${READ_BACK_BY_THE_LINE_WORDS} ${NOT_IN_WORDS}`.replace(/"/g, '\\"'));
   });
 
   it('a yes over the read-back\'s last words confirms', async () => {

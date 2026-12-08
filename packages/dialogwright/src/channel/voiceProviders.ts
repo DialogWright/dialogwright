@@ -208,7 +208,9 @@ export const DEFAULT_RESUME_INTO_REPLY_MS = 1_000;
  * MIN_SPEECH_MS unless set (the maintainer's decision, 2026-11-10): on a carrier that reports the caller's
  * voice, how long a run of their reported speech (a start to its stop) must last to count as the caller
  * coming back in over a reply (RESUME_AFTER_PAUSE_MS, RESUME_INTO_REPLY_MS) and as the start of the speech a
- * final prompt carries (SPEECH_OVER_LINE). A shorter run is a blip: noise the recognizer drops. On a live
+ * final prompt carries (SPEECH_OVER_LINE), and, on an agent app's call, as a cut-in on the line's reply (2026-12-08,
+ * server/voice/converseRuntime.ts: words that come make a shorter run speech all the same). A shorter run is a blip:
+ * noise the recognizer drops. On a live
  * Telnyx call made on speakerphone with a television on (call 60), the television gave about 25 blips of 57
  * to 240 ms over a 6 s question, and the first, 280 ms into it, joined the answer said after the question to
  * the words before it. The callers who came back in on 2026-10-05 spoke 343 ms and more before their first

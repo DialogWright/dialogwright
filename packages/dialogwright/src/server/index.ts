@@ -1336,6 +1336,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     ...(overrides.onTurnEnd !== undefined ? { onTurnEnd: overrides.onTurnEnd } : {}),
     ...(overrides.onClaimsRead !== undefined ? { onClaimsRead: overrides.onClaimsRead } : {}),
     enqueue: (e, fn) => store.enqueueConverse(e.callSid, fn),
+    ...(config.minSpeechMs !== undefined ? { minSpeechMs: config.minSpeechMs } : {}),
     converseDeps: (app, callId) => {
       const a = conversesRun.find((r) => r.id === app.id)!;
       const audit = auditOf(a.id);

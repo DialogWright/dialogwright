@@ -10,6 +10,7 @@ import { policyOf } from '../../converse/policy';
 import { newConverseState } from '../../converse/state';
 import { BRIDGE_AFTER_MS, CUT_IN_NOTE, READ_BACK_HEARD_AT, UNHEARD_NOTE, type ConverseDeps } from '../../converse/turn';
 import { textEstimateMs } from '../../channel/playbackEstimate';
+import { DEFAULT_MIN_SPEECH_MS } from '../../channel/voiceProviders';
 import type { ConverseTraceRecord } from '../../converse/trace';
 import { converseFixture } from '../../testing/converse/app';
 import { BOOKING, call, DAY, done, SLOT, text } from '../../testing/converse/chat';
@@ -134,7 +135,7 @@ function fakeIo(entry: ConverseCallEntry) {
   return { io, sent, records, saves, published, kept, finished: () => finished };
 }
 
-function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore; recall?: ConverseApp['recall'] }) {
+function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore; recall?: ConverseApp['recall']; minSpeechMs?: number | 'default' }) {
   const { app, calendar, booked } = converseFixture();
   const rows: AuditDraft[] = [];
   const audit: AuditSink = {
@@ -176,6 +177,9 @@ function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?
       now: () => new Date(), trace: () => {}, jevTimeoutMs: 1000, ...(o.consentStore !== undefined ? { consentStore: o.consentStore } : {}),
     }),
     now: () => Date.now(),
+    // Every start of the caller heard speaking counts (MIN_SPEECH_MS=0), as before, unless a test gives the blip rule's
+    // own: these tests give an on and an off at once as speech (the blip rule's are its own, below).
+    ...(o.minSpeechMs === 'default' ? {} : { minSpeechMs: o.minSpeechMs ?? 0 }),
     ...(o.hooks ?? {}),
   });
   const fio = fakeIo(entry);
@@ -399,6 +403,122 @@ describe('the converse voice runtime: a confirmed change', () => {
     expect(c.booked).toHaveLength(1);
     expect(c.said().at(-1)!.token).toBe('You are booked for Tuesday morning.');
     expect(c.rows.filter((r) => r.type === 'confirmed').map((r) => r.detail.action)).toEqual(['book']);
+  });
+});
+
+describe('the converse voice runtime: the caller heard speaking, speech or a blip (MIN_SPEECH_MS, a live call, 2026-12-08)', () => {
+  /** On Telnyx, at the runtime's own MIN_SPEECH_MS unless given: the call up to the read-back, the greeting reported played. */
+  async function toReadBack(o: { minSpeechMs?: number | 'default' } = {}): Promise<{ h: ReturnType<typeof harness>; readBack: TextFrame }> {
+    const model = gatedModel([BOOKING[0]!, BOOKING[1]!, BOOKING[2]!, [text('You are booked for Tuesday morning.'), done()]]);
+    const h = harness({ model, provider: 'telnyx', minSpeechMs: o.minSpeechMs ?? 'default' });
+    await h.rt.open(h.entry, { callerNumber: '+15555550123', provider: 'telnyx' }, h.io);
+    h.event({ kind: 'playback', state: 'started' });
+    h.event({ kind: 'playback', state: 'finished', text: GREETING });
+    h.event({ kind: 'playback', state: 'finished' });
+    await h.prompt('I need a visit on Tuesday');
+    await h.prompt('the morning, for Sam Example');
+    const readBack = h.said().at(-1)!;
+    expect(readBack.token).toContain('Is that right?');
+    return { h, readBack };
+  }
+  /** The read-back plays to its end, `over` played over it 2 s in, then the caller speaks after it (300 ms of speech) and says `answer`. */
+  async function playedThenAnswered(h: ReturnType<typeof harness>, readBack: TextFrame, over: (h: ReturnType<typeof harness>) => Promise<void>, answer = 'yes'): Promise<void> {
+    h.event({ kind: 'playback', state: 'started' });
+    await h.settle(2000);
+    await over(h);
+    await h.settle(textEstimateMs(readBack.token));
+    h.event({ kind: 'playback', state: 'finished', text: readBack.token });
+    h.event({ kind: 'playback', state: 'finished' });
+    await h.settle(800);
+    h.event({ kind: 'caller', speaking: true });
+    await h.settle(400);
+    h.event({ kind: 'caller', speaking: false });
+    await h.prompt(answer);
+  }
+  /** The live call's sign: Telnyx's caller heard speaking, on and off in the same millisecond. */
+  const blip = async (h: ReturnType<typeof harness>): Promise<void> => {
+    h.event({ kind: 'caller', speaking: true });
+    h.event({ kind: 'caller', speaking: false });
+  };
+
+  it('a blip over a read-back that played to its end cuts nothing: the yes after it confirms the change', async () => {
+    const { h, readBack } = await toReadBack();
+    await playedThenAnswered(h, readBack, blip);
+    expect(h.booked).toHaveLength(1);
+    expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: false, chars: readBack.token.length });
+    expect(h.said().at(-1)!.token).toBe('You are booked for Tuesday morning.');
+  });
+
+  it('a blip of up to MIN_SPEECH_MS, stopped before it, cuts nothing either', async () => {
+    const { h, readBack } = await toReadBack();
+    await playedThenAnswered(h, readBack, async (x) => {
+      x.event({ kind: 'caller', speaking: true });
+      await x.settle(DEFAULT_MIN_SPEECH_MS - 60);
+      x.event({ kind: 'caller', speaking: false });
+    });
+    expect(h.booked).toHaveLength(1);
+  });
+
+  it('speech over the read-back that lasts MIN_SPEECH_MS is a cut-in: the yes after it confirms nothing', async () => {
+    const { h, readBack } = await toReadBack();
+    await playedThenAnswered(h, readBack, async (x) => {
+      x.event({ kind: 'caller', speaking: true });
+      await x.settle(DEFAULT_MIN_SPEECH_MS + 50);
+      x.event({ kind: 'caller', speaking: false });
+    });
+    expect(h.booked).toEqual([]);
+    expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: true, chars: 0 });
+  });
+
+  it('a short sign followed by words over the read-back is speech, however short: a cut-in', async () => {
+    const { h, readBack } = await toReadBack();
+    await playedThenAnswered(h, readBack, async (x) => {
+      x.event({ kind: 'caller', speaking: true });
+      await x.settle(80);
+      await x.prompt('ye', false);
+      x.event({ kind: 'caller', speaking: false });
+    });
+    expect(h.booked).toEqual([]);
+    expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: true });
+  });
+
+  it('what the carrier reported played while the sign was not yet speech is not counted once it is (as at its start)', async () => {
+    const { h, readBack } = await toReadBack();
+    h.event({ kind: 'playback', state: 'started' });
+    await h.settle(textEstimateMs(readBack.token) - 100);
+    h.event({ kind: 'caller', speaking: true });
+    await h.settle(50);
+    h.event({ kind: 'playback', state: 'finished', text: readBack.token });
+    h.event({ kind: 'playback', state: 'finished' });
+    await h.settle(DEFAULT_MIN_SPEECH_MS);
+    h.event({ kind: 'caller', speaking: false });
+    await h.prompt('yes');
+    expect(h.booked).toEqual([]);
+    expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: true, chars: 0 });
+  });
+
+  it('a blip while a reply streams stops nothing; speech that lasts stops it', async () => {
+    const model = gatedModel([[text('Sure, we have the morning free. '), text('Or'), 'hang'], [text('Monday then.'), done()]]);
+    const h = harness({ model, provider: 'telnyx', minSpeechMs: 'default' });
+    await h.rt.open(h.entry, { callerNumber: null, provider: 'telnyx' }, h.io);
+    const turn = h.prompt('Anything Tuesday?');
+    await h.settle();
+    h.event({ kind: 'playback', state: 'started' });
+    await blip(h);
+    await h.settle(DEFAULT_MIN_SPEECH_MS + 100);
+    expect(model.signals[0]!.aborted).toBe(false);
+    h.event({ kind: 'caller', speaking: true });
+    await h.settle(DEFAULT_MIN_SPEECH_MS);
+    await turn;
+    expect(model.signals[0]!.aborted).toBe(true);
+    expect(h.traces.at(-1)!.interrupted).toBe(true);
+  });
+
+  it('MIN_SPEECH_MS=0 counts every start, as before: the blip is a cut-in', async () => {
+    const { h, readBack } = await toReadBack({ minSpeechMs: 0 });
+    await playedThenAnswered(h, readBack, blip);
+    expect(h.booked).toEqual([]);
+    expect(h.traces.at(-1)!.heard).toMatchObject({ cutIn: true, chars: 0 });
   });
 });
 
