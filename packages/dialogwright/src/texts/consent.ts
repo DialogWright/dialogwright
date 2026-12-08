@@ -50,13 +50,14 @@ export interface ConsentStore {
 }
 
 /**
- * A number as E.164: "+" and 8 to 15 digits, or ten digits (read as +1), any spaces, dots, dashes and
- * brackets set aside. Null for anything else.
+ * A number as E.164: "+" and 8 to 15 digits, or ten digits, or eleven with a leading 1 (both read as +1),
+ * any spaces, dots, dashes and brackets set aside. Null for anything else.
  */
 export function consentNumber(raw: string): string | null {
   const s = raw.trim().replace(/[\s().-]/g, '');
   if (/^\+[1-9]\d{7,14}$/.test(s)) return s;
   if (/^[2-9]\d{9}$/.test(s)) return `+1${s}`;
+  if (/^1[2-9]\d{9}$/.test(s)) return `+${s}`;
   return null;
 }
 
@@ -64,11 +65,17 @@ const APP_ID = /^[a-z][a-z0-9_-]*$/;
 
 const hashOf = (r: Omit<ConsentRecord, 'hash'>): string => createHash('sha256').update(canonicalJson(r), 'utf8').digest('hex');
 
-/** The record a draft makes as the `seq`th of its day, after `prevHash`. */
-function recordOf(d: ConsentDraft, atMs: number, seq: number, prevHash: string): ConsentRecord {
+/** The draft's number as E.164; throws for a number or an app that is refused, before anything is written. */
+function checked(d: ConsentDraft): string {
   const number = consentNumber(d.number);
   if (number === null) throw new Error(`consent: "${d.number}" is not a phone number (E.164, or ten digits)`);
   if (!APP_ID.test(d.app)) throw new Error(`consent: "${d.app}" is not an app id`);
+  return number;
+}
+
+/** The record a draft makes as the `seq`th of its day, after `prevHash`. */
+function recordOf(d: ConsentDraft, atMs: number, seq: number, prevHash: string): ConsentRecord {
+  const number = checked(d);
   const at = new Date(atMs).toISOString();
   const base: Omit<ConsentRecord, 'hash'> = {
     v: 1, id: `${d.app}-${at.slice(0, 10).replaceAll('-', '')}-${seq}`, at, app: d.app, number, status: d.status, source: d.source,
@@ -85,6 +92,10 @@ const forNumber = (records: readonly ConsentRecord[], number: string): ConsentRe
 /** A store in memory, for tests: one chain per app and UTC day, as the files have. */
 export function memoryConsentStore(): ConsentStore {
   const days = new Map<string, ConsentRecord[]>();
+  const history = (app: string, number: string): ConsentRecord[] => {
+    const keys = [...days.keys()].filter((k) => k.startsWith(`${app}/`)).sort();
+    return forNumber(keys.flatMap((k) => days.get(k)!), number);
+  };
   return {
     append(d, atMs) {
       const day = new Date(atMs).toISOString().slice(0, 10);
@@ -94,13 +105,8 @@ export function memoryConsentStore(): ConsentStore {
       days.set(key, [...kept, r]);
       return r;
     },
-    history(app, number) {
-      const keys = [...days.keys()].filter((k) => k.startsWith(`${app}/`)).sort();
-      return forNumber(keys.flatMap((k) => days.get(k)!), number);
-    },
-    latest(app, number) {
-      return this.history(app, number).at(-1) ?? null;
-    },
+    history,
+    latest: (app, number) => history(app, number).at(-1) ?? null,
   };
 }
 
@@ -119,27 +125,32 @@ export function fileConsentStore(dir: string): ConsentStore {
     const folder = join(dir, app);
     return existsSync(folder) ? readdirSync(folder).filter((n) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(n)).sort().map((n) => join(folder, n)) : [];
   };
+  /** A day file's records; a line that does not parse throws, naming the file and line (a sender reads a throw as no consent). */
+  const recordsOf = (file: string): ConsentRecord[] =>
+    readLines(file).map((line, i) => {
+      try {
+        return JSON.parse(line) as ConsentRecord;
+      } catch {
+        throw new Error(`consent: ${file} line ${i + 1} is not a record (torn or edited): run consent:verify`);
+      }
+    });
+  const history = (app: string, number: string): ConsentRecord[] => (APP_ID.test(app) ? forNumber(dayFiles(app).flatMap(recordsOf), number) : []);
   return {
     append(d, atMs) {
-      if (!APP_ID.test(d.app)) throw new Error(`consent: "${d.app}" is not an app id`);
+      checked(d);
       const file = join(dir, d.app, `${new Date(atMs).toISOString().slice(0, 10)}.jsonl`);
       secure(dir);
       secure(join(dir, d.app));
-      const last = existsSync(file) ? readLines(file).at(-1) : undefined;
-      const prev = last ? (JSON.parse(last) as ConsentRecord) : null;
-      const seq = existsSync(file) ? readLines(file).length + 1 : 1;
-      const r = recordOf(d, atMs, seq, prev?.hash ?? GENESIS);
-      appendFileSync(file, JSON.stringify(r) + '\n', { mode: 0o600 });
+      const kept = existsSync(file) ? recordsOf(file) : [];
+      const r = recordOf(d, atMs, kept.length + 1, kept.at(-1)?.hash ?? GENESIS);
+      // A file whose last line lacks its newline (edited by hand) gets one first, so no record is joined to it.
+      const open = existsSync(file) && !readFileSync(file, 'utf8').endsWith('\n');
+      appendFileSync(file, (open ? '\n' : '') + JSON.stringify(r) + '\n', { mode: 0o600 });
       chmodSync(file, 0o600);
       return r;
     },
-    history(app, number) {
-      if (!APP_ID.test(app)) return [];
-      return forNumber(dayFiles(app).flatMap((f) => readLines(f).map((l) => JSON.parse(l) as ConsentRecord)), number);
-    },
-    latest(app, number) {
-      return this.history(app, number).at(-1) ?? null;
-    },
+    history,
+    latest: (app, number) => history(app, number).at(-1) ?? null,
   };
 }
 

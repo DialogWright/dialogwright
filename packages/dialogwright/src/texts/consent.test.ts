@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -95,5 +95,51 @@ describe('the consent store', () => {
 
   it('a missing folder verifies as no records', () => {
     expect(verifyConsentDir(join(dirOf(), 'none')).ok).toBe(true);
+  });
+
+  it('the 11-digit national form with a leading 1 is the same number', () => {
+    for (const form of ['1 555 555 0177', '1-555-555-0177', '15555550177', '+1 (555) 555-0177']) expect(consentNumber(form), form).toBe('+15555550177');
+    expect(consentNumber('25555550177')).toBeNull();
+  });
+
+  it('append starts a new line when the file does not end in one', () => {
+    const dir = dirOf();
+    const store = fileConsentStore(dir);
+    store.append(draft(), T0);
+    const file = join(dir, 'shop', '2026-12-07.jsonl');
+    writeFileSync(file, readFileSync(file, 'utf8').trimEnd());
+    const b = store.append(draft({ status: 'revoked' }), T0 + 1000);
+    expect(readFileSync(file, 'utf8').split('\n').filter(Boolean)).toHaveLength(2);
+    expect(b.id).toBe('shop-20261207-2');
+    expect(verifyConsentDir(dir).ok).toBe(true);
+  });
+
+  it('a line that does not parse makes latest and history throw, naming the file and line, and append refuses', () => {
+    const dir = dirOf();
+    const store = fileConsentStore(dir);
+    store.append(draft(), T0);
+    const file = join(dir, 'shop', '2026-12-07.jsonl');
+    appendFileSync(file, '{"v":1,"id":"shop-2026');
+    expect(() => store.latest('shop', '+15555550177')).toThrow(new RegExp(`${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*line 2`));
+    expect(() => store.history('shop', '+15555550177')).toThrow(/line 2/);
+    expect(() => store.append(draft(), T0 + 1000)).toThrow(/line 2/);
+    expect(readFileSync(file, 'utf8').endsWith('"shop-2026')).toBe(true);
+  });
+
+  it('latest and history work detached from the store', () => {
+    for (const store of [fileConsentStore(dirOf()), memoryConsentStore()]) {
+      const { append, latest, history } = store;
+      append(draft(), T0);
+      expect(latest('shop', '+15555550177')?.status).toBe('granted');
+      expect(history('shop', '+15555550177')).toHaveLength(1);
+    }
+  });
+
+  it('a refused number or app creates no folder', () => {
+    const dir = join(dirOf(), 'consent');
+    const store = fileConsentStore(dir);
+    expect(() => store.append(draft({ number: 'nope' }), T0)).toThrow(/not a phone number/);
+    expect(() => store.append(draft({ app: '../x' }), T0)).toThrow(/not an app id/);
+    expect(existsSync(dir)).toBe(false);
   });
 });
