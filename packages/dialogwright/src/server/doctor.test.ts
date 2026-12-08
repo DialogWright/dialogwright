@@ -1278,4 +1278,10 @@ describe('optInChecks (the opt-in page, texts.optIn)', () => {
     expect(optInChecks(scripted(), { ...ready, PUBLIC_HOST: 'quick' }).map((r) => r.status)).toEqual(['ok', 'warn']);
     expect(optInChecks(scripted(), { ...ready, TEXT_OPTIN_LIMIT_PER_DAY: '0' })).toEqual([{ id: 'texts', status: 'fail', message: expect.stringContaining('TEXT_OPTIN_LIMIT_PER_DAY'), fix: 'fix the setting in the settings file' }]);
   });
+
+  it('TEXT_OPTIN_ALERT_TO: a number in E.164 is said by its last four; anything else fails, as the server refuses it (decided 2026-12-07)', () => {
+    expect(optInChecks(scripted(), { ...ready, TEXT_OPTIN_ALERT_TO: '+15555550190' })[0]).toMatchObject({ status: 'ok', message: expect.stringContaining('the day\'s limit reached is texted to ...0190') });
+    expect(optInChecks(scripted(), { ...ready, TEXT_OPTIN_ALERT_TO: '555-0190' })).toEqual([{ id: 'texts', status: 'fail', message: expect.stringContaining('TEXT_OPTIN_ALERT_TO is not a phone number in E.164 form'), fix: 'fix the setting in the settings file' }]);
+    expect(optInChecks(scripted(), ready)[0]!.message).not.toContain('day\'s limit reached');
+  });
 });

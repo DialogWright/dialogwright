@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
+import { E164 } from '../core/numberLocales';
 import { formFromOwnPage } from '../server/localOnly';
 import type { AppRoute } from '../server/appRoutes';
 import { consentNumber, type ConsentRecord, type ConsentStore } from './consent';
@@ -44,6 +45,11 @@ export interface OptInSettings {
   readonly perHour: number;
   /** TEXT_OPTIN_LIMIT_PER_DAY: consents taken in all in 24 hours (default 50). */
   readonly perDay: number;
+  /**
+   * TEXT_OPTIN_ALERT_TO (decided 2026-12-07): the number (E.164) texted once in a 24-hour window, through the app's own
+   * sender, when the page first refuses a sign-up for TEXT_OPTIN_LIMIT_PER_DAY; absent where unset (no alert, as before).
+   */
+  readonly alertTo?: string;
 }
 
 /** The limits' defaults. */
@@ -66,12 +72,15 @@ export function optInSettings(env: Env): OptInSettings {
     const v = env[name]?.trim() ?? '';
     return v === '' ? null : v;
   };
+  const alertTo = key('TEXT_OPTIN_ALERT_TO');
+  if (alertTo !== null && !E164.test(alertTo)) throw new Error('TEXT_OPTIN_ALERT_TO is not a phone number in E.164 form ("+15555550190"): write the business\'s own phone, texted when the opt-in page reaches its day\'s limit, as + and its country code and digits, or unset it for no alert');
   return {
     turnstile: raw !== 'off',
     siteKey: key('TURNSTILE_SITE_KEY'),
     secretKey: key('TURNSTILE_SECRET_KEY'),
     perHour: count(env, 'TEXT_OPTIN_LIMIT_PER_HOUR', OPT_IN_LIMITS.perHour, 1000),
     perDay: count(env, 'TEXT_OPTIN_LIMIT_PER_DAY', OPT_IN_LIMITS.perDay, 100000),
+    ...(alertTo !== null ? { alertTo } : {}),
   };
 }
 
@@ -184,6 +193,23 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
 
   // The consents taken, by when and the address's hash, for the limits (in memory: a restart counts again).
   const taken: { at: number; ipHash: string }[] = [];
+  // When TEXT_OPTIN_ALERT_TO was last texted that the day's limit was reached: once in a 24-hour window (decided 2026-12-07).
+  let alertedAt: number | null = null;
+  /**
+   * The day's limit reached: TEXT_OPTIN_ALERT_TO texted once in the window through the app's own sender (so it is recorded),
+   * in fixed words. Not awaited: the page's refusal never waits on it, and one that fails is logged, never tried again in the window.
+   */
+  const alertDayLimit = (now: number): void => {
+    const to = settings.alertTo;
+    if (to === undefined || deps.texts === null || (alertedAt !== null && now - alertedAt < DAY_MS)) return;
+    alertedAt = now;
+    const body = `${optIn.business}: the opt-in page reached its limit of ${settings.perDay} sign-up${settings.perDay === 1 ? '' : 's'} in 24 hours and is refusing further sign-ups for now. If this was not expected, look at the server's log.`;
+    const said = (outcome: string): void => deps.log(`texts opt-in page: the day's limit alert to ...${to.slice(-4)} (TEXT_OPTIN_ALERT_TO) ${outcome}`);
+    void Promise.resolve()
+      .then(() => deps.texts!.send({ to, body, key: `optin-alert-${deps.appId}-${now}` }))
+      .then((r) => said(['failed', 'limited', 'no-consent', 'refused'].includes(r.status) ? `not sent (${r.status})` : 'sent'))
+      .catch((err: unknown) => said(`not sent (${err instanceof Error ? err.message : String(err)})`));
+  };
   // Each form token taken, with its answer: a form sent again (twice in a row, or from the back button) is answered as the first was.
   const used = new Map<string, { at: number; answer: Promise<Answer> }>();
   const forget = (now: number): void => {
@@ -245,6 +271,7 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
     }
     if (taken.length >= settings.perDay) {
       deps.log(`texts opt-in page: a sign-up refused: ${settings.perDay} in 24 hours (TEXT_OPTIN_LIMIT_PER_DAY)`);
+      alertDayLimit(now);
       return refuse(429, 'This page is taking no more sign-ups today. Try again tomorrow.', typed);
     }
     // A number whose latest record is a STOP is signed up again only by its own START, texted from the phone: never by this page.

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { clientAddress, optInRoute, optInSettings, textsOptInSchema, OPT_IN_PATH, type OptInRouteDeps, type TextsOptIn } from './optIn';
@@ -210,6 +210,12 @@ describe('optInSettings', () => {
     expect(() => optInSettings({ TEXT_OPTIN_LIMIT_PER_HOUR: '0' })).toThrow(/TEXT_OPTIN_LIMIT_PER_HOUR/);
     expect(() => optInSettings({ TEXT_OPTIN_LIMIT_PER_DAY: 'lots' })).toThrow(/TEXT_OPTIN_LIMIT_PER_DAY/);
   });
+
+  it('TEXT_OPTIN_ALERT_TO: unset, no alert (as before); a number in E.164 is taken; anything else refused, naming it (decided 2026-12-07)', () => {
+    expect(optInSettings({})).not.toHaveProperty('alertTo');
+    expect(optInSettings({ TEXT_OPTIN_ALERT_TO: ' +15555550190 ' }).alertTo).toBe('+15555550190');
+    for (const bad of ['555-555-0190', 'owner', '+1555']) expect(() => optInSettings({ TEXT_OPTIN_ALERT_TO: bad })).toThrow(/TEXT_OPTIN_ALERT_TO is not a phone number in E\.164 form/);
+  });
 });
 
 describe('the opt-in page', () => {
@@ -375,6 +381,43 @@ describe('the opt-in page', () => {
       expect((await submit(h.base, { number: '+15555550178', headers: { 'cf-connecting-ip': '203.0.113.8' } })).status).toBe(429);
       expect(h.store.history(APP, '+15555550178')).toEqual([]);
       expect(h.provider.sent).toHaveLength(1);
+    });
+
+    it('the day\'s limit reached texts TEXT_OPTIN_ALERT_TO once in the window through the app\'s sender; a second refusal in the window sends none; unset, none (decided 2026-12-07)', async () => {
+      const ALERT = '+15555550190';
+      const alerted = async (alertTo: string | undefined): Promise<{ h: Harness; provider: ReturnType<typeof fakeTextProvider> }> => {
+        const store = memoryConsentStore();
+        const provider = fakeTextProvider();
+        // The business's own phone, as TEXT_LIMIT_EXEMPT gives it: not held to consent.
+        const texts = recordingTexts(provider, FROM, new TextKeys(), () => {}, null, { mode: 'required', app: APP, store, exempt: [ALERT] });
+        const h = await serve({ store, texts, settings: { turnstile: true, siteKey: 's', secretKey: 'k', perHour: 5, perDay: 1, ...(alertTo !== undefined ? { alertTo } : {}) } });
+        return { h, provider };
+      };
+      const { h, provider } = await alerted(ALERT);
+      expect((await submit(h.base, { headers: { 'cf-connecting-ip': '203.0.113.7' } })).status).toBe(200);
+      expect((await submit(h.base, { number: '+15555550178', headers: { 'cf-connecting-ip': '203.0.113.8' } })).status).toBe(429);
+      await vi.waitFor(() => expect(provider.sent.filter((x) => x.to === ALERT)).toHaveLength(1));
+      expect((await submit(h.base, { number: '+15555550179', headers: { 'cf-connecting-ip': '203.0.113.9' } })).status).toBe(429);
+      await new Promise((r) => setTimeout(r, 20));
+      const alerts = provider.sent.filter((x) => x.to === ALERT);
+      expect(alerts).toEqual([expect.objectContaining({ from: FROM, to: ALERT, body: 'Example Visits: the opt-in page reached its limit of 1 sign-up in 24 hours and is refusing further sign-ups for now. If this was not expected, look at the server\'s log.' })]);
+      expect(h.logs.some((l) => l.includes('alert') && l.includes('...0190'))).toBe(true);
+      // Unset: no alert.
+      const quiet = await alerted(undefined);
+      expect((await submit(quiet.h.base, { headers: { 'cf-connecting-ip': '203.0.113.7' } })).status).toBe(200);
+      expect((await submit(quiet.h.base, { number: '+15555550178', headers: { 'cf-connecting-ip': '203.0.113.8' } })).status).toBe(429);
+      expect(quiet.provider.sent.map((x) => x.to)).toEqual([NUMBER]);
+    });
+
+    it('an alert that fails is logged, never retried in the window, and the page still refuses (decided 2026-12-07)', async () => {
+      const failing = { send: async () => { throw new Error('carrier down'); } };
+      const h = await serve({ texts: failing, settings: { turnstile: true, siteKey: 's', secretKey: 'k', perHour: 5, perDay: 1, alertTo: '+15555550190' } });
+      expect((await submit(h.base, { headers: { 'cf-connecting-ip': '203.0.113.7' } })).status).toBe(200);
+      expect((await submit(h.base, { number: '+15555550178', headers: { 'cf-connecting-ip': '203.0.113.8' } })).status).toBe(429);
+      await vi.waitFor(() => expect(h.logs.filter((l) => l.includes('alert') && l.includes('not sent'))).toHaveLength(1));
+      expect((await submit(h.base, { number: '+15555550179', headers: { 'cf-connecting-ip': '203.0.113.9' } })).status).toBe(429);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(h.logs.filter((l) => l.includes('alert') && l.includes('not sent'))).toHaveLength(1);
     });
 
     it('the app keeps no consent records (TEXT_CONSENT off), or has no sender (TEXT_FROM unset): and the page says so', async () => {
