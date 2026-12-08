@@ -130,7 +130,9 @@ journeys:
       drop-off, leave_callback carries it: their name, the number to call back, what it is about and any notes
       for the shop, and nothing else. Never say when someone will call back. Don't discuss dealership accounts
       or their rates. A request already sent on this call is not sent again; a change to it goes in a callback note
-      (or the caller's reply to the shop's price text).
+      (or the caller's reply to the shop's price text). When the caller answers whether we may text them, yes or no,
+      call record_text_consent with their answer in that same reply: the shop texts only a number whose answer is on
+      record, so a yes not recorded leaves the caller without the photo request.
     facts: # assumption: the owner corrects these
     - Anyone else sends a request with a drop-off window; the shop looks at a photo of the damage and texts or calls back with a price. # assumption: the owner corrects these
     - A request or a callback note needs a number the shop can reach the caller on, given by the caller; without one, the shop has no way to get back to them. # assumption: the owner corrects these
@@ -407,3 +409,24 @@ gaps:
 # assumption: the owner corrects these (the number calls are put through to, and that only while the shop is open)
 transfer:
   number: env.SHOP_PHONE
+# Texts (decided 2026-12-07; docs/designs/2026-12-07-text-consent.md): with TEXT_CONSENT=required (.env.example) the
+# shop texts a customer only where their consent is on record. A caller's answer on a call or a chat is recorded by
+# the runtime's own record_text_consent (the line's question as the caller heard it, their own words), and the say line
+# below is said word for word after a yes; anyone can also sign up on the opt-in page, /wheelshop-agent/texts.
+texts:
+  # assumption: the owner corrects these (the disclosure said after a caller agrees to texts: who texts, about what,
+  # the rates notice and how to stop)
+  consent:
+    record: on
+    say: { en: "Example Wheel Works will text you about your repair request. Message and data rates may apply. Reply STOP to opt out." }
+  # assumption: the owner corrects these (the opt-in page's words; change version whenever the wording changes)
+  optIn:
+    business: Example Wheel Works
+    purpose: "Texts about your wheel repair request: a request for a photo of the damage, your price, and your drop-off."
+    wording: "I agree to receive texts from Example Wheel Works about my wheel repair request, including a request for a photo, my price and my drop-off. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
+    confirmation: "Example Wheel Works: you're signed up for texts about your wheel repair request. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
+    help: "Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
+    terms: https://dialogwright.com/terms.html
+    privacy: https://dialogwright.com/privacy.html
+    numbers: us-ca
+    version: "1"

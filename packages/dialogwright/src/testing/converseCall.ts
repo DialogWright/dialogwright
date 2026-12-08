@@ -8,6 +8,7 @@ import { newConverseState, type ConverseState } from '../converse/state';
 import type { ConverseTraceRecord } from '../converse/trace';
 import { converseTurn, type ConverseDeps, type Out } from '../converse/turn';
 import type { JevClient } from '../jev/types';
+import type { ConsentStore } from '../texts/consent';
 import { TextKeys, textAuditRow } from '../texts/record';
 import type { TextProvider } from '../texts/types';
 
@@ -15,7 +16,8 @@ import type { TextProvider } from '../texts/types';
  * One conversation with an agent app in its own tests (docs/designs/2026-11-11-agent-runtime.md): the
  * app's agent.yaml, its code and its gate, run turn by turn as the server's chat runs them, with the
  * test's model (a script: fakeConverseModel), the test's decision model reading each read-back's answer,
- * and, where the test gives them, a caller's number, a clock, the app's settings and a fake text sender.
+ * and, where the test gives them, a caller's number, a clock, the app's settings, a fake text sender and a
+ * consent store (as TEXT_CONSENT gives the server one).
  * Nothing calls a real model, carrier or calendar. What the line said each turn is returned; the audit's
  * rows and the trace's records are kept.
  */
@@ -41,6 +43,13 @@ export interface ConverseTestCallOptions {
   callId?: string;
   /** How long the decision model may take; default 1000 ms. */
   jevTimeoutMs?: number;
+  /**
+   * The app's consent store, as TEXT_CONSENT `record` or `required` gives the server one (memoryConsentStore): the runtime's
+   * record_text_consent keeps the caller's answer in it where agent.yaml's texts.consent.record is on, and with `required`
+   * the sender refuses a text to a number whose latest consent is not granted (`no-consent`), but for `exempt` (as
+   * TEXT_LIMIT_EXEMPT). Absent: TEXT_CONSENT off.
+   */
+  consent?: { store: ConsentStore; mode: 'record' | 'required'; exempt?: readonly string[] };
 }
 
 export interface ConverseTestCall {
@@ -83,7 +92,11 @@ export function converseTestCall(made: ConverseApp, o: ConverseTestCallOptions):
     ...(app.knowledge !== undefined ? { knowledge: app.knowledge } : {}),
     audit: sink,
     tools: app.tools,
-    texts: o.texts === undefined ? null : converseTexts({ provider: o.texts, from: o.textFrom ?? '+15555550100', keys: new TextKeys() }, (r) => void audit.push(textAuditRow(r))),
+    texts: o.texts === undefined ? null : converseTexts({
+      provider: o.texts, from: o.textFrom ?? '+15555550100', keys: new TextKeys(),
+      ...(o.consent !== undefined ? { consent: { mode: o.consent.mode, app: app.id, store: o.consent.store, exempt: o.consent.exempt ?? [] } } : {}),
+    }, (r) => void audit.push(textAuditRow(r))),
+    ...(o.consent !== undefined ? { consentStore: o.consent.store } : {}),
     now,
     trace: (r) => void traces.push(r),
     jevTimeoutMs: o.jevTimeoutMs ?? 1000,

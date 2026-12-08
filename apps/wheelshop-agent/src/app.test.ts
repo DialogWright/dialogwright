@@ -1,5 +1,5 @@
 import { checkApp, formatProblem, type AnswerMap, type ConverseApp, type JevClient } from 'dialogwright';
-import { converseTestCall, fakeConverseModel, fakeTextProvider, type ConverseModelEvent } from 'dialogwright/testing';
+import { converseTestCall, fakeConverseModel, fakeTextProvider, memoryConsentStore, type ConverseModelEvent } from 'dialogwright/testing';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +57,11 @@ function routingJev(): JevClient & { asked: JevRequest[] } {
         answers.task = { type: 'choice', choice, probabilities, confidence: 0.9 };
         if (Object.hasOwn(req.questions, 'drops')) answers.drops = { type: 'noul', noul: 0.1 };
         if (Object.hasOwn(req.questions, 'again')) answers.again = { type: 'noul', noul: 0.1 };
+      } else if (Object.hasOwn(req.questions, 'agreesToTexts')) {
+        // The caller's answer about texts (record_text_consent): a yes in their words is a yes.
+        answers.agreesToTexts = { type: 'noul', noul: /\byes\b/i.test(String((req.state as { answered?: unknown }).answered ?? '')) ? 0.95 : 0.05 };
+      } else if (Object.hasOwn(req.questions, 'onlyChecking')) {
+        answers.onlyChecking = { type: 'noul', noul: 0.05 };
       } else {
         const yes = /\byes\b/i.test(said);
         answers.confirmsYes = { type: 'noul', noul: yes ? 0.95 : 0.05 };
@@ -233,6 +238,62 @@ describe('send_request', () => {
       { id: `${TUESDAY}:morning`, label: 'Tuesday, November 17, morning window, dropped off by 8 AM', room: 3 },
       { id: `${TUESDAY}:afternoon`, label: 'Tuesday, November 17, afternoon window, dropped off by 12 PM', room: 3 },
     ]);
+  });
+});
+
+/**
+ * The caller's answer about texts kept as proof (record_text_consent, agent.yaml texts.consent; decided 2026-12-07), with
+ * the sender held to the consent store as TEXT_CONSENT=required holds it on the test line: the shop's own phone exempt
+ * (TEXT_LIMIT_EXEMPT), a customer texted only with a consent on record.
+ */
+describe('consent to texts', () => {
+  const ASK = 'What number should we reach you on, and may we text you there?';
+  const SAY = 'Example Wheel Works will text you about your repair request. Message and data rates may apply. Reply STOP to opt out.';
+
+  function consenting(script: ConverseModelEvent[][]) {
+    const provider = fakeTextProvider();
+    const store = memoryConsentStore();
+    const { app, sys } = wheelshop({ now: () => NOW });
+    const c = converseTestCall(app, { model: fakeConverseModel(script), jev: routingJev(), now: () => new Date(NOW), texts: provider, env: { SHOP_PHONE }, consent: { store, mode: 'required', exempt: [SHOP_PHONE] } });
+    return { c, sys, provider, store };
+  }
+
+  it('a caller\'s yes to texts is recorded, and the photo text goes', async () => {
+    const { c, sys, provider, store } = consenting([
+      ...dropped(),
+      [text(ASK), done()],
+      [text('Thanks, let me check Tuesday. '), call('t1', 'record_text_consent', { answer: 'yes', number: '555 555 0111' }), call('c1', 'check_availability', { day: TUESDAY }), done('tool')],
+      [call('c2', 'send_request', { ...REQUEST, textOk: 'yes' }), done('tool')],
+      [text('Thanks, it is in.'), done()],
+    ]);
+    await c.start();
+    expect(await c.say('I curbed my Civic, can I bring it in Tuesday morning?')).toEqual([ASK]);
+    const said = await c.say('555 555 0111, and yes, you can text me there. Tuesday morning works.');
+    // The shop's disclosure, word for word, right after the model's words of the round that recorded the yes.
+    expect(said.slice(0, 2)).toEqual(['Thanks, let me check Tuesday. ', SAY]);
+    expect(said.at(-1)).toContain('and you said yes to texts there. Did I get that right?');
+    const [kept] = store.history('wheelshop-agent', RETAIL);
+    expect(kept).toMatchObject({ status: 'granted', source: 'chat', asked: ASK, answered: '555 555 0111, and yes, you can text me there. Tuesday morning works.', evidence: { modelAnswer: 'yes', said: SAY } });
+    expect(c.audit.filter((r) => r.type === 'consent').map((r) => r.detail)).toEqual([expect.objectContaining({ id: kept!.id, status: 'granted', source: 'chat' })]);
+
+    await c.say('yes, that is right');
+    expect(provider.sent.map((t) => t.to)).toEqual([RETAIL, SHOP_PHONE]);
+    expect(sys.texts.map((t) => t.status)).toEqual(['queued', 'queued']);
+  });
+
+  it('with no consent recorded the photo text is refused and the shop still gets its summary', async () => {
+    // The caller said yes on the read-back's textOk, but the model never recorded their answer: the gate lets the photo
+    // text run (textOk is yes), and the sender refuses it, as TEXT_CONSENT=required does, for want of a consent on record.
+    const { c, sys, provider, store } = consenting([...dropped(), ...requestScript('yes')]);
+    await c.start();
+    await c.say('I curbed my Civic, can I bring it in Tuesday morning?');
+    expect(await c.say('yes')).toEqual(['Thanks, it is in.']);
+    expect(store.latest('wheelshop-agent', RETAIL)).toBeNull();
+    expect(c.audit.find((r) => r.type === 'gate' && r.detail.tool === 'send_photo_request')!.detail).toMatchObject({ verdict: 'ALLOW' });
+    expect(provider.sent.map((t) => t.to)).toEqual([SHOP_PHONE]);
+    expect(c.audit.filter((r) => r.type === 'text_sent').map((r) => r.detail.status)).toEqual(['no-consent', 'queued']);
+    expect(sys.texts.map((t) => [t.to, t.status])).toEqual([[RETAIL, 'no-consent'], [SHOP_PHONE, 'queued']]);
+    expect(sys.requests).toHaveLength(1);
   });
 });
 

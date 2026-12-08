@@ -3,7 +3,7 @@ import type { ToolImpl } from '../converse/turn';
 import { fakeTextProvider } from '../texts/record';
 import { BOOKING, CALLER, DAY, SLOT, yesJev } from './converse/chat';
 import { converseFixture } from './converse/app';
-import { converseTestCall, fakeConverseModel } from './index';
+import { converseTestCall, fakeConverseModel, memoryConsentStore } from './index';
 
 /**
  * An agent app's own tests (`dialogwright/testing`, converseCall.ts): one conversation with the app's
@@ -39,6 +39,22 @@ describe('converseTestCall', () => {
     await c.say('yes');
     expect(provider.sent).toMatchObject([{ to: '+15555550188', body: 'a visit booked', from: '+15555550100' }]);
     expect(c.audit.filter((r) => r.type === 'text_sent')).toHaveLength(1);
+  });
+
+  it('holds the app\'s sender to a consent store where the test gives one (TEXT_CONSENT): under required, a text goes only to a number whose consent is granted, or one exempt', async () => {
+    const provider = fakeTextProvider();
+    const store = memoryConsentStore();
+    const { app } = converseFixture(() => NOW);
+    store.append({ app: app.id, number: '+15555550177', status: 'granted', source: 'web', asked: 'May we text you?', answered: 'box ticked', evidence: {} }, NOW.getTime());
+    const sends = ['+15555550188', '+15555550177', '+15555550166'];
+    const texting = { ...app, tools: { ...app.tools, book: async (_p: Record<string, string>, ctx: Parameters<ToolImpl>[1]) => { for (const to of sends) await ctx.texts!.send({ to, body: 'a visit booked' }); return 'booked'; } } };
+    const c = converseTestCall(texting, { model: fakeConverseModel(BOOKING), jev: yesJev(), callerNumber: CALLER, now: () => NOW, texts: provider, consent: { store, mode: 'required', exempt: ['+15555550166'] } });
+    await c.start();
+    await c.say(`Is there a visit free on ${DAY}?`);
+    await c.say('The morning, for Sam Example, on this number.');
+    await c.say('yes');
+    expect(provider.sent.map((t) => t.to)).toEqual(['+15555550177', '+15555550166']);
+    expect(c.audit.filter((r) => r.type === 'text_sent').map((r) => r.detail.status)).toEqual(['no-consent', 'queued', 'queued']);
   });
 
   it('knows the account a caller\'s number is on file for, and no number on a chat that names none', async () => {

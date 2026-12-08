@@ -279,7 +279,7 @@ ${w.standing > 0 ? `<p class="meta">Includes the standing drop-off (${w.standing
         ? (t.to === '' ? 'To the shop’s phone (SHOP_PHONE unset)' : `To ${phoneHtml(t.to)}`)
         : `From ${phoneHtml(t.from)}${t.request !== undefined ? ` <span class="meta">for ${esc(t.request)}</span>` : ''}`;
       const status = t.direction === 'sent' ? (t.status === 'printed' ? 'printed, not sent' : t.status) : 'received';
-      const bad = t.direction === 'sent' && (t.status === 'failed' || t.status === 'limited' || t.status === 'printed');
+      const bad = t.direction === 'sent' && (t.status === 'failed' || t.status === 'limited' || t.status === 'printed' || t.status === 'no-consent');
       return `<li class="${t.direction}"><div class="text-head"><span>${who}</span><span class="badge${bad ? ' warn' : ''}">${esc(status)}</span></div>
 <p class="words">${t.text === '' ? '<em>(a photo)</em>' : esc(t.text)}</p>${photosHtml(t.media ?? [])}<p class="meta">${time(t.at)} · ${esc(t.ref)}</p></li>`;
     }).join('')}</ul>`;

@@ -384,6 +384,14 @@ describe('a quote withdrawn', () => {
     const html = shopPageHtml(shopView(sys, { nowMs: T0, timeZone: TZ }), { brand: { name: 'Example Wheel Works', mark: 'EW' }, timeZone: TZ, nowMs: T0, nonce: 'n', logFile: null, quoteForm: FORMS });
     expect(html).toContain('<strong class="warn">Not texted (failed): call them at <a class="tel" href="tel:+15555550177">(555) 555-0177</a>.</strong>');
   });
+
+  it('a quote the sender refused for want of a consent on record (TEXT_CONSENT=required) is not texted: the card says so, with the number to call', async () => {
+    const sys = newSystems();
+    const texts: Texts = { send: async () => ({ id: null, status: 'no-consent', error: 'no consent on record' }) };
+    await quoted(sys, texts);
+    const html = shopPageHtml(shopView(sys, { nowMs: T0, timeZone: TZ }), { brand: { name: 'Example Wheel Works', mark: 'EW' }, timeZone: TZ, nowMs: T0, nonce: 'n', logFile: null, quoteForm: FORMS });
+    expect(html).toContain('<strong class="warn">Not texted (no-consent): call them at <a class="tel" href="tel:+15555550177">(555) 555-0177</a>.</strong>');
+  });
 });
 
 describe('the page\'s sender (allowListTexts)', () => {

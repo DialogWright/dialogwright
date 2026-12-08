@@ -513,8 +513,8 @@ export async function sendText(sys: Systems, texts: Texts | null | undefined, no
   return (await deliver(sys, texts, nowMs, ref, to, body, masked, opts)).line;
 }
 
-/** A text's statuses that mean it did not go: refused by a limit or the page's allow-list, failed, or only printed. */
-export const NOT_SENT: readonly string[] = ['failed', 'limited', 'refused', 'printed'];
+/** A text's statuses that mean it did not go: refused by a limit, the page's allow-list or for want of a consent on record (TEXT_CONSENT=required), failed, or only printed. */
+export const NOT_SENT: readonly string[] = ['failed', 'limited', 'refused', 'printed', 'no-consent'];
 
 /** sendText, with the text as kept (its status: whether it went, NOT_SENT). */
 export async function deliver(sys: Systems, texts: Texts | null | undefined, nowMs: number, ref: string, to: string, words: string, masked: string, opts: { media?: string[]; key?: string } = {}): Promise<{ text: Text; line: string }> {

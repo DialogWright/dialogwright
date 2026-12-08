@@ -29,6 +29,8 @@ export type { ShadowMethod, ShadowMismatch, ShadowMode, ShadowOptions, ShadowRep
 export { isCassetteMiss } from '../jev/cassette';
 // A text sender for tests: takes every text, answers queued, keeps each whole; never a real provider.
 export { fakeTextProvider, TextKeys } from '../texts/record';
+// A consent store in memory, for an app's tests of texts held to consent (converseTestCall's `consent`).
+export { memoryConsentStore, type ConsentStore } from '../texts/consent';
 export type { FakeSent } from '../texts/record';
 export type { TextProvider } from '../texts/types';
 // One scripted call run in an app's own test (its regression runs every one): with RunOptions such as a fake text sender.

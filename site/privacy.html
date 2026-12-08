@@ -72,7 +72,7 @@
       <h1>Privacy</h1>
       <p class="lede">
         What DialogWright collects on this site and on its demonstration phone lines, chats and text messages,
-        what it is used for, and how to have yours deleted. Effective December 3, 2026.
+        what it is used for, and how to have yours deleted. Effective December 7, 2026.
       </p>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
@@ -139,15 +139,23 @@
       <section id="texts" aria-labelledby="texts-title">
         <h2 id="texts-title">Text messages</h2>
         <p>
-          A demonstration line texts you only if you agree on the call. The line asks whether it may text you at
-          your number, and reads your answer back to you with the rest of your request. Nothing is sent unless you
-          confirm it. The texts are about your request only: a request for a photo of the damage, a price, a booking
-          confirmation, and a note that your photo arrived. There is no marketing.
+          A demonstration line texts you only if you agree, and it keeps a record of your agreement. A number with no
+          agreement on record gets no text from the line. You can agree in either of two ways.
+        </p>
+        <ul>
+          <li><strong>On a call or in a chat.</strong> The line asks whether it may text you at your number. It records the question as it was asked and your answer as you gave it, with the time and the call it was on. When you agree, the line tells you who will text you and about what, that message and data rates may apply, and that you can reply STOP to opt out, and records that it said so. Your answer is also read back with the rest of your request, and nothing is sent until you confirm it.</li>
+          <li><strong>On the sign-up page.</strong> The DialogWright test line's opt-in page, <a href="https://line.dialogwright.com/wheelshop-agent/texts">line.dialogwright.com/wheelshop-agent/texts</a>, is a public page where you give your number and tick a box that says what you agree to. The box starts unticked. Once you sign up, the line texts you a confirmation saying who is texting, that message and data rates may apply, and how to get help or stop. The page records your number, the words you agreed to and their version, and the time. It also records your browser's name, a one-way code made from your internet address (never the address itself), and whether Cloudflare's check found the sign-up came from a person.</li>
+        </ul>
+        <p>
+          The texts are about your request only: a request for a photo of the damage, a price, a booking
+          confirmation, and a note that your photo arrived. A sign-up on the page also gets its confirmation text.
+          There is no marketing.
         </p>
         <ul>
           <li>How many: it varies with your request, usually up to four texts for one request.</li>
           <li>Message and data rates may apply.</li>
           <li>Reply <strong>STOP</strong> to stop receiving texts, and <strong>HELP</strong> for help. The full <a href="terms.html">text message terms</a> are on a page of their own.</li>
+          <li>Replying STOP is recorded as an opt-out, and the line sends your number no more texts until you reply START.</li>
           <li>Photos and messages you text us are kept with your request, as on a call.</li>
         </ul>
         <p>
@@ -163,6 +171,7 @@
         <ul>
           <li><strong>Phone carriers</strong> (Telnyx and Twilio): connect the call, turn speech into text and text into speech, and deliver text messages.</li>
           <li><strong>Language models</strong> (TypeSafe, Meta, and for some demonstrations models reached through OpenRouter): read the conversation to understand what you asked, and word the line's replies.</li>
+          <li><strong>Cloudflare</strong>: carries the opt-in page to your browser, and checks that a sign-up on it comes from a person (Turnstile).</li>
           <li><strong>Our server</strong>: a computer we operate in the United States, where the records above are kept.</li>
         </ul>
         <p>We do not give your information to anyone else, unless the law requires it.</p>
@@ -172,7 +181,9 @@
         <h2 id="keeping-title">How long it is kept</h2>
         <p>
           Records of demonstration calls, chats and texts are kept for as long as we need them to test and improve
-          the software, and are deleted when you ask.
+          the software, and are deleted when you ask. The record of your agreement to texts, or of your opt-out, is
+          kept as proof of what you agreed to and when. If you ask us to delete it, your number has no agreement on
+          record, and the line sends it no texts.
         </p>
       </section>
 

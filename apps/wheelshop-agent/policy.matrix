@@ -48,5 +48,8 @@ look_up · level 0 · no rules
 unanswered_question · level 0 · no rules
   every caller  ALLOW
 
+record_text_consent · level 0 · no rules
+  every caller  ALLOW
+
 (unlisted) · an action agent.yaml does not list
   every caller  BLOCK unknown-tool
