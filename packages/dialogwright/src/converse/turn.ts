@@ -25,13 +25,15 @@ import { followOnsOf, systemPrompt, toolsOf, transferOffered, type UnclearTurn }
 import { SentenceBuffer } from './sentences';
 import { businessZone, openAt, type ConverseState, type JourneyState, type UnheardReadBack } from './state';
 import { recordedArgs, saidPairs, scrubOf, type ConverseToolOutcome, type ConverseTraceRecord } from './trace';
+import { askRecall, fillReturning, RECALL_TIMEOUT_MS, type CallerRecall, type CallerRecallFn } from './recall';
 
 /**
  * The converse runtime's turn (docs/designs/2026-11-11-agent-runtime.md, "The conversation loop" and
  * "Tools, the gate and confirmation"). The model holds the conversation; the runtime owns what is said in
  * fixed words and what is done:
  *
- * - the greeting starts the call word for word;
+ * - the greeting starts the call word for word: a returning greeting (lines.greetingReturning, or its after-hours one) where
+ *   the app's recall, asked first where the call has a number, knows the number calling (recall.ts), its about kept for the model;
  * - the model's reply is streamed to the caller in whole sentences as it is written;
  * - each action the model calls is checked by its params' types, then put to the gate, every decision
  *   written to the audit. A lookup runs and its result goes back to the model. A change is read back by
@@ -153,6 +155,15 @@ export interface ConverseDeps {
    * throws is the caller's to catch (the chat runtime logs it); it is never the call's failure.
    */
   onClaimsRead?: (callId: string, read: { turn: number; state: JsonValue; reading: ClaimsReading | null }) => void;
+  /**
+   * The app's recall (ConverseApp.recall, converse/recall.ts): asked once, on the start turn and before the greeting, where
+   * the call has a number, what the app's records hold about it. Absent: the app has none, and nothing is asked.
+   */
+  recall?: CallerRecallFn;
+  /** How long the recall may take before the greeting is said without it; absent, RECALL_TIMEOUT_MS. */
+  recallTimeoutMs?: number;
+  /** Where a line about the call goes on the server (a recall that failed or was late); absent, nowhere. */
+  log?: (line: string) => void;
 }
 
 /**
@@ -357,6 +368,10 @@ interface Turn {
   gapNotes?: GapNoteRecord[];
   /** The decision model's reading after a notes-only round (ONLY_CHECKING), as the trace records it; absent where none was asked. */
   notesReading?: NotesReading;
+  /** The start turn's recall came back (nothing known is no recall): the trace marks it, never its values. */
+  recalled?: true;
+  /** How the start turn's recall failed, where it did (it threw, or was not in within its time). */
+  recallFailed?: 'error' | 'timeout';
   /** The line's last reply before the caller's words of this turn, as they heard it (consent.ts consentAsked): what a consent record keeps as asked. */
   asked?: ConsentAsked;
   /** Each answer about texts recorded this turn (record_text_consent), as the trace records it. */
@@ -2362,6 +2377,8 @@ function traceRecordOf(t: Turn, input: Input, now: Date): { record: ConverseTrac
     ...(openNow !== undefined ? { open: openNow } : {}),
     ...(interruptedNow ? { interrupted: true as const } : {}),
     ...(t.bridged ? { bridge: true as const } : {}),
+    ...(t.recalled === true ? { recalled: true as const } : {}),
+    ...(t.recallFailed !== undefined ? { recallFailed: t.recallFailed } : {}),
     ...(input.kind !== 'start' && input.ignored !== undefined && input.ignored.length > 0 ? { ignored: [...input.ignored] } : {}),
     ...(input.kind === 'text' && input.heard !== undefined ? { heard: { cutIn: input.heard.cutIn, spokeBefore: input.heard.spokeBefore, chars: input.heard.text === null ? null : input.heard.text.length } } : {}),
   };
@@ -2427,6 +2444,29 @@ async function silenceTurn(t: Turn, sp: Speaker, input: Extract<Input, { kind: '
   await converse(t, sp);
 }
 
+/**
+ * The start turn's recall (ConverseDeps.recall): asked only where the call has a number, within its time. What it returns
+ * about the number is kept on the call (caller.recalled, trimmed; an empty one is not kept) for the model; a recall that
+ * throws or is late is logged and the call goes on as if nothing were known. Null: nothing known.
+ */
+async function recallAtStart(t: Turn, now: Date): Promise<CallerRecall | null> {
+  const { st, deps } = t;
+  const number = st.caller.number;
+  if (deps.recall === undefined || number === undefined || number.trim() === '') return null;
+  const timeoutMs = deps.recallTimeoutMs ?? RECALL_TIMEOUT_MS;
+  const got = await askRecall(deps.recall, { number, channel: st.channel, now, env: deps.env ?? (() => undefined) }, timeoutMs);
+  if (got.failed !== undefined) {
+    t.recallFailed = got.failed;
+    deps.log?.(`${st.callId}: the app's recall ${got.failed === 'timeout' ? `was not in within ${timeoutMs} ms` : `failed: ${got.error ?? 'unknown error'}`}; going on without it`);
+    return null;
+  }
+  if (got.recall === null) return null;
+  t.recalled = true;
+  const about = got.recall.about.trim();
+  if (about !== '') st.caller.recalled = about;
+  return got.recall;
+}
+
 /** The turn's work once its clock, speaker and bridge are set up: converseTurn's, which clears the bridge after it. */
 async function turnBody(t: Turn, sp: Speaker, input: Input, now: Date): Promise<ConverseState> {
   const { st, deps, out } = t;
@@ -2451,9 +2491,17 @@ async function turnBody(t: Turn, sp: Speaker, input: Input, now: Date): Promise<
     }
     // A call started in a journey (its `start`) with a greeting of its own opens with it, in place of the business's.
     const started = st.journey?.active ? deps.business.journeys?.[st.journey.active] : undefined;
+    // What the app's records hold about the number calling, asked before the greeting (docs/designs/2026-12-08-returning-callers.md).
+    const recalled = await recallAtStart(t, now);
+    const closed = openAt(deps.business, now.getTime()) === false;
+    const lines = deps.business.lines;
+    // A returning greeting, filled with the recall's values, is said in place of the greeting: while closed, the after-hours
+    // one (never the open one); while open, the open one, unless a journey that starts the call has a greeting of its own.
+    const returning = recalled === null ? undefined : closed ? lines.greetingReturningAfterHours : started?.greeting === undefined ? lines.greetingReturning : undefined;
+    const filled = returning === undefined ? null : fillReturning(lineOn(returning, st.channel), recalled!.values);
     // A business that is closed as the call starts (business.open) says its after-hours greeting first of all: a journey's greeting may speak of today.
-    const closedGreeting = openAt(deps.business, now.getTime()) === false ? deps.business.lines.greetingAfterHours : undefined;
-    const greeting = lineFor(t, closedGreeting ?? started?.greeting ?? deps.business.lines.greeting);
+    const closedGreeting = closed ? lines.greetingAfterHours : undefined;
+    const greeting = filled !== null ? speakableOn(st, filled) : lineFor(t, closedGreeting ?? started?.greeting ?? lines.greeting);
     sp.line(greeting);
     add(st, 'assistant', [{ type: 'text', text: greeting }]);
   } else if (input.kind === 'silence') {

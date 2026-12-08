@@ -7,6 +7,7 @@ import { policyRuleEntry } from '../../define/schema/policy';
 import { TWILIO_TTS_PROVIDERS } from '../../channel/voiceProviders';
 import { MODEL_EFFORTS } from '../model/types';
 import { textsOptInSchema } from '../../texts/optInSchema';
+import { RECALL_PLACEHOLDER } from '../recall';
 
 /**
  * agent.yaml: everything about a business the converse runtime (docs/designs/2026-11-11-agent-runtime.md)
@@ -282,6 +283,18 @@ function briefReadBackChecks(ctx: z.core.$RefinementCtx, name: string, a: Record
   }
 }
 
+/** A returning greeting's checks: each placeholder, on a call and in the chat alike, a lowercase name ({first}), as the recall's values are named. */
+function returningChecks(ctx: z.core.$RefinementCtx, key: string, line: unknown): void {
+  if (!isMap(line)) return;
+  const worded: [string[], unknown][] = [[['en'], line.en], [['chat', 'en'], isMap(line.chat) ? line.chat.en : undefined]];
+  for (const [at, words] of worded) {
+    if (typeof words !== 'string') continue;
+    for (const name of placeholders(words)) {
+      if (!RECALL_PLACEHOLDER.test(name)) issue(ctx, ['lines', key, ...at], `the placeholder {${name}} is not a lowercase name`, 'write a name that starts with a lowercase letter, then letters and digits only, such as {first} or {lastRequest}: the name of a value the app\'s recall returns');
+    }
+  }
+}
+
 /** Cross-field checks of the whole file; they run even when other parts have problems, so one pass says everything. */
 function crossChecks(value: unknown, ctx: z.core.$RefinementCtx): void {
   if (!isMap(value)) return;
@@ -298,6 +311,10 @@ function crossChecks(value: unknown, ctx: z.core.$RefinementCtx): void {
   if (open === undefined && isMap(root.lines) && root.lines.greetingAfterHours !== undefined) {
     issue(ctx, ['lines', 'greetingAfterHours'], 'there is an after-hours greeting and no opening hours to tell when it applies', 'add business.open: { weekly: { mon-fri: ["09:00-17:00"] } }, or delete lines.greetingAfterHours');
   }
+  if (open === undefined && isMap(root.lines) && root.lines.greetingReturningAfterHours !== undefined) {
+    issue(ctx, ['lines', 'greetingReturningAfterHours'], 'there is a returning after-hours greeting and no opening hours to tell when it applies', 'add business.open: { weekly: { mon-fri: ["09:00-17:00"] } }, or delete lines.greetingReturningAfterHours');
+  }
+  if (isMap(root.lines)) for (const key of ['greetingReturning', 'greetingReturningAfterHours'] as const) returningChecks(ctx, key, root.lines[key]);
   const model = isMap(root.model) ? root.model : undefined;
   const spec = model?.default;
   if (typeof spec === 'string') {
@@ -521,6 +538,8 @@ export const agentBusinessSchema = z
         done: said('The line said when an action the caller confirmed has run but the reply after it failed, so the caller still hears it was done').default({ en: "That's done." }),
         unclear: said('The line said, and the call ended, on the third turn in a row the line could not follow (required when there are journeys)').optional(),
         greetingAfterHours: said('The greeting said instead of the greeting (and of a journey\'s) when a call starts while the business is closed by business.open (required to have business.open)').optional(),
+        greetingReturning: said('The greeting said instead of the greeting, to a caller the app\'s own records know (its code\'s recall, asked as the call starts, where the call has a number), with each {placeholder} (a lowercase name, such as {first}) filled from what the recall returned. Said where the recall came back with a value of one line for every placeholder, and the business is open (or gives no business.open); a journey that starts the call keeps its own greeting. Otherwise the greeting as it would have been').optional(),
+        greetingReturningAfterHours: said('The greeting said instead of greetingAfterHours, to a caller the app\'s own records know, when a call starts while the business is closed by business.open, filled as greetingReturning is (required to have business.open). Absent: a returning caller after hours hears greetingAfterHours, never greetingReturning').optional(),
         stuck: said('The line said when the model is still looking things up after its last round of a turn (where nothing the caller confirmed has just run)').default({ en: 'Let me have someone follow up on that.' }),
         bridge: said('The short line said on a call when the model is slow to begin').default({ en: 'One sec.' }),
         silence: said('The line said on a call when the caller has said nothing for silence.afterMs and the model fails to answer the silence (it asks whether they are still there)').optional(),

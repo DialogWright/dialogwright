@@ -88,6 +88,7 @@ function callerWords(s: ConverseState): string {
   else if (s.channel === 'voice') parts.push('Their number is not known: where an action needs a phone number, it is one the caller gives you.');
   // A web chat has no number the caller is calling from: said, as a model once offered to use "the number you're calling from" on the chat.
   else parts.push('They are writing on the web chat, so there is no number they are calling from: where an action needs a phone number, it is one the caller gives you.');
+  if (s.caller.recalled) parts.push(`The business's own records of the number they are calling from say: ${s.caller.recalled}\nThese records recognise a phone, not a person: whoever is speaking may be someone else, and they do not prove who it is. Where the caller says they are calling about what the records hold, take its details from them rather than asking for them again; every change is still read back to the caller and confirmed before it is done.`);
   return parts.join(' ');
 }
 

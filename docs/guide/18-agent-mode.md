@@ -83,6 +83,8 @@ Everything about the business the line may use, in the business's own words. It 
 |---|---|
 | `greeting` (required) | when the call or chat starts, unless a journey that starts the call has its own (18.7), or the business is closed (`greetingAfterHours`) |
 | `greetingAfterHours` | in place of the greeting when a call starts while `business.open` says the business is closed; needs `open` |
+| `greetingReturning` | optional: in place of the greeting, to a caller the app's own records know (18.18), each `{placeholder}` (a lowercase name, `{first}`) filled from the app's recall; while the business is open (or has no `open`), and not where a journey that starts the call has its own greeting |
+| `greetingReturningAfterHours` | optional: in place of `greetingAfterHours`, to a caller the app's records know, when a call starts while the business is closed, filled as `greetingReturning` is; needs `open`. Absent, a returning caller after hours hears `greetingAfterHours`, never `greetingReturning` |
 | `closing` (required) | when the model ends the call with no goodbye of its own (18.6) |
 | `recovery` (required) | when the model failed a turn ("Sorry, could you say that again?") |
 | `handoff` (required) | when the model has failed past the call's budget (`limits.failuresPerCall`), before the call is handed off. Where agent.yaml names `transfer.number` it comes before either outcome, so it promises nothing: on a call where `transfer_call` would be offered at that moment (18.9), `transfer` follows it and the call is put through; otherwise, on a call, `closing` follows it and the call ends. With no `transfer.number`, and in a chat, it is said alone and the call ends |
@@ -225,7 +227,7 @@ The model is sent a system prompt and the conversation so far, and may call the 
 
 **The call's end.** The model ends the call with the runtime's own `end_call`. Its own goodbye written with it is said; where it wrote none, the closing line is. A goodbye with no `end_call` does not end the call. The first `end_call` after a read-back the caller did not confirm is refused, so the model asks whether they still want the change, and where the caller reads as wrapping up the goodbye written with it is held and never said (18.5).
 
-**What the model is sent** (the maintainer's two decisions of 2026-11-08, carried forward on 2026-11-11 as agent mode's own named exceptions): the conversation (the caller's words, its own replies, the fixed lines said, each read-back as said) and every action's result as the action returned it, unchecked, since an action's reply has no closed-form check. So an action returns only what the model may see. The caller's number goes to the model by its last four only; the whole number only to the actions' code. A refusal's reason is scrubbed to the values' recorded forms before the model is told it. There are no identity factors to keep out. The caller's words are rewritten wherever they would pass for the line's own note (below). The policy card says all of this, so a reviewer sees what the model sees.
+**What the model is sent** (the maintainer's two decisions of 2026-11-08, carried forward on 2026-11-11 as agent mode's own named exceptions): the conversation (the caller's words, its own replies, the fixed lines said, each read-back as said) and every action's result as the action returned it, unchecked, since an action's reply has no closed-form check. So an action returns only what the model may see. The caller's number goes to the model by its last four only; the whole number only to the actions' code. A refusal's reason is scrubbed to the values' recorded forms before the model is told it. Where the app's code has a recall (18.18), what it returns about the number calling (its `about`) is sent on every request, as an action's result is, so it returns only what the model may see. There are no identity factors to keep out. The caller's words are rewritten wherever they would pass for the line's own note (below). The policy card says all of this, so a reviewer sees what the model sees.
 
 **The check after speaking** (agent.yaml `checks.claims`, [the design](../designs/2026-11-11-claims-check.md)): with `mode: correct`, the decision model reads each reply once it is said against the business information, the business's day and the call's actions and their results; a reply read as contradicted, or as saying something was done that was not, at `correctAt` (0.7) or more goes back to the model with a note marked as the line's own, and its correction is said after the reply (on a call, once the reply has played, unless the caller began to speak). `record` reads and records only. It is `off` by default since 2026-11-12: measured on labelled replies, it did not tell the wrong ones from the right.
 
@@ -376,4 +378,24 @@ texts:
   consent:
     record: on
     say: { en: "Message and data rates may apply. Reply STOP to stop, HELP for help." }
+```
+
+## 18.18 A returning caller
+
+A caller who called recently, from the same number, can hear the line know them: "Hi Pat, are you calling about your lamp, or is this something new?" (decided 2026-12-08; [the design](../designs/2026-12-08-returning-callers.md)). The records are the app's, never the engine's: its own code decides who counts as recent, what is remembered and when a number is forgotten.
+
+- **The recall.** `defineConverseApp(dir, { tools, recall })`: `recall({ number, channel, now, env })` returns `{ values, about }` (`CallerRecall`) or null where nothing is known (or the app's own setting has it off). It is asked once, on the start turn and before the greeting, where the call has a number: a call with its caller ID (never a withheld one), or a chat whose page gives one (`chat.callerNumberFromContext`, 18.2); most chats never. It has `RECALL_TIMEOUT_MS` (1000 ms): a recall that throws or is late is logged on the server and in the trace (`recallFailed`), and the call goes on as if nothing were known.
+- **The greeting.** `lines.greetingReturning` and `lines.greetingReturningAfterHours` (18.3) are said word for word, each `{placeholder}` filled with the value of that name in `values`, trimmed. Where a placeholder has no value of one line (missing, empty, or with a line break), the greeting is said as it would have been. While the business is closed, a returning caller hears `greetingReturningAfterHours` where it is given, else `greetingAfterHours`; while it is open, a journey that starts the call keeps its own greeting, else `greetingReturning`, else `greeting`. A closed business never says the open returning greeting, so a business with hours writes both or keeps its after-hours greeting.
+- **What the model is told.** `about`, in the app's own words, is kept on the call (`caller.recalled`) and sent on every request with what it is: the business's records of the number calling, which recognise a phone and not a person, so whoever is speaking may be someone else. Where the caller says it is about that, the model takes its details from it rather than asking again; every change is still read back and confirmed. It reaches the model whether or not the greeting was filled.
+- **What is recorded.** The trace marks the start turn `recalled: true`, never the values or the about. Nothing is audited: nothing is done. A recall never proves who is speaking: caller ID is never an identity factor. The policy card says what the model is sent and lists the returning greetings.
+
+```ts
+// src/app.ts
+export const app = defineConverseApp(DIR, {
+  tools,
+  recall: async ({ number, now }) => {
+    const last = await records.latestFor(number, { since: daysBefore(now, 30) });
+    return last === null ? null : { values: { first: last.firstName, item: last.item }, about: `Called on ${last.day} about ${last.item}: ${last.summary}` };
+  },
+});
 ```

@@ -5,6 +5,7 @@ import { ASK_AGAIN_AT, askAgainAt, GAP_QUESTION_PARAM, unansweredQuestionOffered
 import { CONSENT_ANSWER_PARAM, CONSENT_AT, CONSENT_NUMBER_PARAM, RECORD_TEXT_CONSENT, textConsentOn, textConsentSpec } from '../converse/consent';
 import { LOOK_UP_AT, lookUpSpec, QUESTION_PARAM } from '../converse/knowledge';
 import { hasJourneys } from '../converse/journeys';
+import { RECALL_TIMEOUT_MS } from '../converse/recall';
 import { confirmedFields, CALLER, gatedActions, NO_LOOKUPS } from '../converse/policy';
 import { readRule } from '../define/ruleEntry';
 import type { RuleEntryYaml } from '../define/schema/policy';
@@ -356,6 +357,26 @@ function openCardWords(b: AgentBusiness): string[] {
 }
 
 /**
+ * What the card says of a returning caller (docs/designs/2026-12-08-returning-callers.md), where agent.yaml has a returning
+ * greeting or the app's code a recall (nothing otherwise): the returning greetings word for word, and that the agent
+ * model is sent what the app's code returns about the number calling.
+ */
+function returningCardLines(app: ConverseApp): string[] {
+  const b = app.business;
+  const open = b.lines.greetingReturning;
+  const after = b.lines.greetingReturningAfterHours;
+  if (open === undefined && after === undefined && app.recall === undefined) return [];
+  const said = [
+    ...(open === undefined ? [] : [`\`lines.greetingReturning\`${b.business.open === undefined ? '' : ' (while the business is open)'}: "${cell(open.en)}"${inChat(open)}`]),
+    ...(after === undefined ? [] : [`\`lines.greetingReturningAfterHours\` (while it is closed): "${cell(after.en)}"${inChat(after)}`]),
+  ];
+  return [
+    `- As a call (or a chat with a number) starts, before the greeting, the app's own code is asked what its records hold about the number calling (its recall, within ${RECALL_TIMEOUT_MS} ms; one that fails or is late is logged and the call goes on as if nothing were known). The agent model is sent, on every request for the whole call, what that code returns about the number (its \`about\`), told that the records recognise a phone and not a person: so the app's code returns only what the model may see, as an action's result is. It never proves who is speaking: caller ID is never an identity factor. The trace marks the start turn \`recalled\`, never its values; nothing is audited, as nothing is done.`,
+    ...(said.length === 0 ? [] : [`- A caller the recall knows hears a returning greeting in place of the greeting, word for word, each {placeholder} filled with a value the recall returned, where every one has a value of one line (else the greeting as it would have been${hasJourneys(b) ? '; a journey that starts the call keeps its own greeting while the business is open' : ''}): ${said.join('; ')}`]),
+  ];
+}
+
+/**
  * The silence wait on the card (agent.yaml's `silence`): when the line answers a caller who says nothing, what it says
  * where the model fails, and the line it ends the call on, word for word; or that it is off.
  */
@@ -434,6 +455,7 @@ export function conversePolicyCardText(app: ConverseApp): string {
     `- The decision model (not the agent model) is sent each read-back as it was said, the caller's own words in answer to it and the business's day (today's date, in words), to read a yes or a no, whether the caller says what should be different, and whether they withdraw it. While a change the caller did not confirm is kept, each later caller turn's words, the line's last reply and what the change is for (its action's \`about\`, never its values) are also sent, to read whether the caller no longer wants it. ${checkWords(b)}`,
     ...(hasJourneys(b) ? routingWords() : []),
     ...(b.business.open === undefined ? [] : openCardWords(b)),
+    ...returningCardLines(app),
     '- The caller\'s number reaches the agent model only by its last four digits, so it can say them; the whole number goes only to the actions\' code (a phone param the model writes as `caller` is resolved by the runtime).',
     '- Only the reason the gate refused a call is scrubbed before the agent model is told it: any value of a param that is recorded hidden is replaced by its recorded form. The reason a call\'s values were not valid for their types, and the words an action failed with, go to the agent model as written.',
     '- The trace and the audit record each action\'s params as its `audit` says, hidden (`•`) where it says nothing (see each action\'s table below). Only the audit records an action\'s result, as the model is sent it, with the values of hidden params replaced and cut to 600 characters; the trace records whether it ran (and the words it failed with, those values replaced), not what it returned.',

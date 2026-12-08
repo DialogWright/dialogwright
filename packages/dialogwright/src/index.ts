@@ -234,6 +234,9 @@ export { registerConverseApp } from './core/app/registry';
 export type { ConverseApp, ConverseChatSettings, ConversePageDeps, CallTurn, ConversePagesFactory, Calendar as ConverseCalendar, Slot as ConverseSlot } from './converse/app';
 // What a call's channel says the caller heard of the last reply, given with their words (a converse turn's Input).
 export type { ToolImpl as ConverseToolImpl, Heard } from './converse/turn';
+// What an agent app's recall returns about the number calling, what it is asked with, and its time (docs/designs/2026-12-08-returning-callers.md).
+export type { CallerRecall, CallerRecallFn, RecallQuery } from './converse/recall';
+export { RECALL_TIMEOUT_MS } from './converse/recall';
 export type { ConverseTraceRecord } from './converse/trace';
 export type { RunningServer, ServerOverrides, Sidecars } from './server/index';
 export { appPagesBase, mountAppPages, routeOwns, validateRoutes } from './server/appRoutes';

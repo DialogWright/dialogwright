@@ -502,6 +502,66 @@
           "additionalProperties": false,
           "description": "The greeting said instead of the greeting (and of a journey's) when a call starts while the business is closed by business.open (required to have business.open), per language."
         },
+        "greetingReturning": {
+          "type": "object",
+          "properties": {
+            "en": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The greeting said instead of the greeting, to a caller the app's own records know (its code's recall, asked as the call starts, where the call has a number), with each {placeholder} (a lowercase name, such as {first}) filled from what the recall returned. Said where the recall came back with a value of one line for every placeholder, and the business is open (or gives no business.open); a journey that starts the call keeps its own greeting. Otherwise the greeting as it would have been, in English."
+            },
+            "chat": {
+              "description": "The greeting said instead of the greeting, to a caller the app's own records know (its code's recall, asked as the call starts, where the call has a number), with each {placeholder} (a lowercase name, such as {first}) filled from what the recall returned. Said where the recall came back with a value of one line for every placeholder, and the business is open (or gives no business.open); a journey that starts the call keeps its own greeting. Otherwise the greeting as it would have been in the web chat, per language, where it is worded differently from the call (for example \"Thanks for messaging\" for \"Thanks for calling\"). Absent: the chat says the same words as the call.",
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The greeting said instead of the greeting, to a caller the app's own records know (its code's recall, asked as the call starts, where the call has a number), with each {placeholder} (a lowercase name, such as {first}) filled from what the recall returned. Said where the recall came back with a value of one line for every placeholder, and the business is open (or gives no business.open); a journey that starts the call keeps its own greeting. Otherwise the greeting as it would have been in the web chat, in English."
+                }
+              },
+              "required": [
+                "en"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "en"
+          ],
+          "additionalProperties": false,
+          "description": "The greeting said instead of the greeting, to a caller the app's own records know (its code's recall, asked as the call starts, where the call has a number), with each {placeholder} (a lowercase name, such as {first}) filled from what the recall returned. Said where the recall came back with a value of one line for every placeholder, and the business is open (or gives no business.open); a journey that starts the call keeps its own greeting. Otherwise the greeting as it would have been, per language."
+        },
+        "greetingReturningAfterHours": {
+          "type": "object",
+          "properties": {
+            "en": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The greeting said instead of greetingAfterHours, to a caller the app's own records know, when a call starts while the business is closed by business.open, filled as greetingReturning is (required to have business.open). Absent: a returning caller after hours hears greetingAfterHours, never greetingReturning, in English."
+            },
+            "chat": {
+              "description": "The greeting said instead of greetingAfterHours, to a caller the app's own records know, when a call starts while the business is closed by business.open, filled as greetingReturning is (required to have business.open). Absent: a returning caller after hours hears greetingAfterHours, never greetingReturning in the web chat, per language, where it is worded differently from the call (for example \"Thanks for messaging\" for \"Thanks for calling\"). Absent: the chat says the same words as the call.",
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The greeting said instead of greetingAfterHours, to a caller the app's own records know, when a call starts while the business is closed by business.open, filled as greetingReturning is (required to have business.open). Absent: a returning caller after hours hears greetingAfterHours, never greetingReturning in the web chat, in English."
+                }
+              },
+              "required": [
+                "en"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "en"
+          ],
+          "additionalProperties": false,
+          "description": "The greeting said instead of greetingAfterHours, to a caller the app's own records know, when a call starts while the business is closed by business.open, filled as greetingReturning is (required to have business.open). Absent: a returning caller after hours hears greetingAfterHours, never greetingReturning, per language."
+        },
         "stuck": {
           "default": {
             "en": "Let me have someone follow up on that."

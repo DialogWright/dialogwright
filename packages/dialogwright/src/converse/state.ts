@@ -27,8 +27,12 @@ export interface ConverseState {
   failures: number;
   /** The gate's refusals on this call, by action. */
   refusals: Record<string, number>;
-  /** The number the caller is calling from (whole: only tools get it whole) and the account it is recognised as. */
-  caller: { number?: string; account?: string | null };
+  /**
+   * The number the caller is calling from (whole: only tools get it whole), the account it is recognised as, and what
+   * the app's records hold about it (`recalled`: the about of the app's recall on the start turn, converse/recall.ts),
+   * told to the model on every request. Absent `recalled` (nothing known, or a state saved before it was kept): none.
+   */
+  caller: { number?: string; account?: string | null; recalled?: string };
   /** The next turn's index in the trace. */
   turnIndex: number;
   /**

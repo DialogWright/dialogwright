@@ -7,6 +7,7 @@ import type { ModelEvent } from '../../converse/model/types';
 import { newConverseState, type ConverseState } from '../../converse/state';
 import type { ConverseTraceRecord } from '../../converse/trace';
 import type { AnswerMap, JevClient } from '../../jev/types';
+import type { ConverseApp } from '../../converse/app';
 import { converseFixture } from '../../testing/converse/app';
 import { BOOKING, call, CALLER, DAY, done, text } from '../../testing/converse/chat';
 import type { StoredChat } from '../stores/types';
@@ -43,6 +44,13 @@ describe('converseChatRuntime: a saved state', () => {
     const odd = stateOf({ ...base, callerDigits: ['555 0199'], consentSaid: { id: 7 } })!;
     expect(odd.callerDigits).toBeUndefined();
     expect(odd.consentSaid).toBeUndefined();
+  });
+
+  it('loads a state saved before the recall was kept (nothing recalled), keeps one that was, and drops one that is not text', () => {
+    const base = newConverseState({ appId: 'visits', callId: 'chat-2', channel: 'chat', callerNumber: '+15555550199' });
+    expect(stateOf(JSON.parse(JSON.stringify(base)))!.caller).toEqual({ number: '+15555550199', account: null });
+    expect(stateOf(JSON.parse(JSON.stringify({ ...base, caller: { ...base.caller, recalled: 'Called last week.' } })))!.caller.recalled).toBe('Called last week.');
+    expect(stateOf({ ...base, caller: { ...base.caller, recalled: 7 } })!.caller).toEqual({ number: '+15555550199', account: null });
   });
 
   it('loads a state saved before the carried note was kept (no note waits), keeps one that was, and drops one that is not text', () => {
@@ -217,10 +225,11 @@ function claimsJev(claims: { contradicted: number; notDone: number; gap: number 
 }
 
 /** A chat on the fixture app, opened (the greeting said), with the model's side `turns` and a decision model reading replies as `claims`. */
-async function chat(turns: ModelEvent[][], claims: { contradicted: number; notDone: number; gap: number }, lateMs = 0, extra: { onClaimsRead?: Parameters<typeof converseChatRuntime>[0]['onClaimsRead']; log?: (l: string) => void; appending?: (row: AuditDraft, rows: readonly AuditDraft[]) => void; tracing?: (r: ConverseTraceRecord) => void } = {}) {
+async function chat(turns: ModelEvent[][], claims: { contradicted: number; notDone: number; gap: number }, lateMs = 0, extra: { onClaimsRead?: Parameters<typeof converseChatRuntime>[0]['onClaimsRead']; log?: (l: string) => void; appending?: (row: AuditDraft, rows: readonly AuditDraft[]) => void; tracing?: (r: ConverseTraceRecord) => void; recall?: ConverseApp['recall'] } = {}) {
   const t = fakeIo('chat-9');
   const jev = claimsJev(claims, t.says, lateMs);
-  const { app } = converseFixture(() => new Date('2030-01-14T15:00:00Z'));
+  const { app: made } = converseFixture(() => new Date('2030-01-14T15:00:00Z'));
+  const app = extra.recall === undefined ? made : { ...made, recall: extra.recall };
   const traced: unknown[] = [];
   /** The audit's rows, in order. */
   const rows: AuditDraft[] = [];
@@ -237,6 +246,22 @@ async function chat(turns: ModelEvent[][], claims: { contradicted: number; notDo
   await rt.open('chat-9', { context: { callerNumber: CALLER }, stream: false }, t.io);
   return { ...t, rt, jev, ends, rows, traced: traced as ConverseTraceRecord[] };
 }
+
+describe('converseChatRuntime: a returning caller', () => {
+  it('a chat with a number from its context: the app\'s recall is asked on the chat, its about kept and its start turn marked', async () => {
+    const asked: string[] = [];
+    const c = await chat([], { contradicted: 0.1, notDone: 0.1, gap: 0.1 }, 0, { recall: async (q) => (asked.push(`${q.channel} ${q.number}`), { values: {}, about: 'Called last week about a visit.' }) });
+    expect(asked).toEqual([`chat ${CALLER}`]);
+    expect(c.traced[0]).toMatchObject({ recalled: true });
+  });
+
+  it('a recall that throws is logged, as the chat\'s, and the chat goes on', async () => {
+    const logged: string[] = [];
+    const c = await chat([], { contradicted: 0.1, notDone: 0.1, gap: 0.1 }, 0, { log: (l) => void logged.push(l), recall: async () => { throw new Error('records down'); } });
+    expect(logged).toEqual(["chat chat-9: the app's recall failed: records down; going on without it"]);
+    expect(c.traced[0]).toMatchObject({ recallFailed: 'error' });
+  });
+});
 
 describe('converseChatRuntime: a turn that throws', () => {
   it('after a confirmed change keeps the change: done holds it, nothing waits, and the next yes runs nothing', async () => {

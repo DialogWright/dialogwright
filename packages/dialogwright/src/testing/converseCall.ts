@@ -50,6 +50,8 @@ export interface ConverseTestCallOptions {
    * TEXT_LIMIT_EXEMPT). Absent: TEXT_CONSENT off.
    */
   consent?: { store: ConsentStore; mode: 'record' | 'required'; exempt?: readonly string[] };
+  /** How long the app's recall (ConverseApp.recall) may take on the start turn; default RECALL_TIMEOUT_MS (1000 ms). */
+  recallTimeoutMs?: number;
 }
 
 export interface ConverseTestCall {
@@ -101,6 +103,9 @@ export function converseTestCall(made: ConverseApp, o: ConverseTestCallOptions):
     trace: (r) => void traces.push(r),
     jevTimeoutMs: o.jevTimeoutMs ?? 1000,
     env: (name) => (Object.hasOwn(env, name) ? env[name] : undefined),
+    // The app's recall, asked on the start turn where the call has a number (callerNumber).
+    ...(app.recall !== undefined ? { recall: app.recall } : {}),
+    ...(o.recallTimeoutMs !== undefined ? { recallTimeoutMs: o.recallTimeoutMs } : {}),
   };
   let state = newConverseState({
     appId: app.id, callId, channel,

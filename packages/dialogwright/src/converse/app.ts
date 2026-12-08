@@ -17,6 +17,7 @@ import { envVariableOf } from '../core/app/envReference';
 import { fakeCalendar, type Calendar, type Slot } from './sources/calendar';
 import { GOOGLE_CALENDAR_KEY_FILE, googleCalendar } from './sources/googleCalendar';
 import { businessZone } from './state';
+import type { CallerRecallFn } from './recall';
 import type { ToolImpl } from './turn';
 
 /**
@@ -43,6 +44,14 @@ export interface ConverseApp {
    * there to be found. Absent: no kb/ folder.
    */
   knowledge?: ConverseKnowledge;
+  /**
+   * What the app's own records hold about the number calling (docs/designs/2026-12-08-returning-callers.md): asked once,
+   * as a call or chat with a number starts and before the greeting, within RECALL_TIMEOUT_MS. What it returns fills
+   * agent.yaml's returning greeting (`lines.greetingReturning`, `lines.greetingReturningAfterHours`) and its `about` is
+   * told to the agent model for the whole call, so it returns only what the model may see. Null: nothing known. The app
+   * decides who counts as recent, what is remembered and when a number is forgotten. Absent: nothing is asked.
+   */
+  recall?: CallerRecallFn;
   /**
    * The app made again, with state of its own (its systems, its calendar), where its code keeps any: a test
    * harness starts each simulated call on one (pnpm eval), so no call sees what another booked. Absent, the
@@ -164,7 +173,7 @@ function readAppYaml(dir: string): AppYaml {
  * code for no action, and what the business's gate cannot hold (policyOf); agent.yaml's own check already
  * refuses a follow-on that takes a param its parent has not.
  */
-export function defineConverseApp(dir: string, code: { tools: Record<string, ToolImpl>; pages?: AppRoutes | ConversePagesFactory; onText?: App['onText']; fresh?: () => ConverseApp }): ConverseApp {
+export function defineConverseApp(dir: string, code: { tools: Record<string, ToolImpl>; pages?: AppRoutes | ConversePagesFactory; onText?: App['onText']; recall?: CallerRecallFn; fresh?: () => ConverseApp }): ConverseApp {
   const yaml = readAppYaml(dir);
   const business = readAgentBusiness(dir);
   const problems: Problem[] = [];
@@ -189,6 +198,7 @@ export function defineConverseApp(dir: string, code: { tools: Record<string, Too
     ...(knowledge !== undefined ? { knowledge } : {}),
     ...(code.pages !== undefined ? { pages: code.pages } : {}),
     ...(code.onText !== undefined ? { onText: code.onText } : {}),
+    ...(code.recall !== undefined ? { recall: code.recall } : {}),
     ...(code.fresh !== undefined ? { fresh: code.fresh } : {}),
   };
 }

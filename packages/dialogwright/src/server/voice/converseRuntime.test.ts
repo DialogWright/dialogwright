@@ -4,6 +4,7 @@ import type { AuditSink } from '../../audit/sink';
 import type { AnswerMap, JevClient, JevRequest } from '../../jev/types';
 import type { InboundFrame, OutboundFrame, TextFrame } from '../../channel/relay/frames';
 import type { AgentBusiness } from '../../converse/business/schema';
+import type { ConverseApp } from '../../converse/app';
 import type { ConverseModel, ModelEvent, ModelRequest } from '../../converse/model/types';
 import { policyOf } from '../../converse/policy';
 import { newConverseState } from '../../converse/state';
@@ -133,7 +134,7 @@ function fakeIo(entry: ConverseCallEntry) {
   return { io, sent, records, saves, published, kept, finished: () => finished };
 }
 
-function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore }) {
+function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore; recall?: ConverseApp['recall'] }) {
   const { app, calendar, booked } = converseFixture();
   const rows: AuditDraft[] = [];
   const audit: AuditSink = {
@@ -165,7 +166,9 @@ function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?
   };
   const jev = o.jev ?? jevOf();
   // The business a test gives is the app's, so the runtime's own reading of it (the silence wait) is the turn's.
-  const served = o.business === undefined ? app : { ...app, business: o.business(app.business) };
+  const business = o.business === undefined ? app : { ...app, business: o.business(app.business) };
+  // The app's recall (ConverseApp.recall), where a test gives one: the runtime passes it to the turn.
+  const served = o.recall === undefined ? business : { ...business, recall: o.recall };
   const rt = converseVoiceRuntime({
     apps: new Map([[app.id, served]]),
     converseDeps: (a) => ({
@@ -209,6 +212,27 @@ describe('the converse voice runtime: sending', () => {
     expect(h.said().slice(1).map((f) => [f.token, f.last, f.interruptible])).toEqual([['Sure, we can help. ', false, true], ['What day suits you?', true, true]]);
     // Saved before the turn with its words, and after it without them.
     expect(h.fio.saves).toEqual([undefined, 'I need a visit', undefined]);
+  });
+});
+
+describe('the converse voice runtime: a returning caller', () => {
+  it('the app\'s recall is asked on the start turn of a call with a number, its about kept on the call', async () => {
+    const asked: { number: string; channel: string }[] = [];
+    const recall: NonNullable<ConverseApp['recall']> = async (q) => (asked.push({ number: q.number, channel: q.channel }), { values: {}, about: 'Called last week about a request.' });
+    const h = harness({ model: gatedModel([]), recall });
+    await h.rt.open(h.entry, { callerNumber: '+15555550123', provider: 'twilio' }, h.io);
+    expect(asked).toEqual([{ number: '+15555550123', channel: 'voice' }]);
+    expect(h.entry.session.caller).toEqual({ number: '+15555550123', account: null, recalled: 'Called last week about a request.' });
+    expect(h.traces[0]).toMatchObject({ recalled: true });
+    expect(h.said()[0]!.token).toBe(GREETING);
+  });
+
+  it('a call with no number (withheld) is never asked', async () => {
+    const recall = vi.fn(async () => ({ values: {}, about: 'x' }));
+    const h = harness({ model: gatedModel([]), recall });
+    await h.rt.open(h.entry, { callerNumber: null, provider: 'twilio' }, h.io);
+    expect(recall).not.toHaveBeenCalled();
+    expect(h.said()[0]!.token).toBe(GREETING);
   });
 });
 

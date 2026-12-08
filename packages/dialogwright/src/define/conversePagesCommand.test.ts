@@ -73,6 +73,20 @@ describe('the pages of an agent app', () => {
     expect(conversePolicyCardText(app)).not.toContain('whether the business is open now');
   });
 
+  it('the card: a returning caller: the returning greetings word for word and what the model is sent, where agent.yaml has one or the code a recall; none otherwise', () => {
+    const base = read(join(CONVERSE_FIXTURE_DIR, 'agent.yaml'), 'utf8');
+    const lined = agentBusinessProblems(base.replace('business:\n', 'business:\n  open:\n    weekly: { mon-fri: ["08:00-17:00"] }\n').replace('lines:\n', 'lines:\n  greetingReturning: { en: "Hi {first}, welcome back." }\n  greetingReturningAfterHours: { en: "Hi {first}, we are closed.", chat: { en: "Hi {first}, we are closed for messages." } }\n')).value!;
+    const card = conversePolicyCardText({ ...app, business: lined });
+    expect(card).toContain('the app\'s own code is asked what its records hold about the number calling (its recall, within 1000 ms');
+    expect(card).toContain('The agent model is sent, on every request for the whole call, what that code returns about the number');
+    expect(card).toContain('caller ID is never an identity factor');
+    expect(card).toContain('`lines.greetingReturning` (while the business is open): "Hi {first}, welcome back."; `lines.greetingReturningAfterHours` (while it is closed): "Hi {first}, we are closed.", and in the web chat "Hi {first}, we are closed for messages."');
+    const codeOnly = conversePolicyCardText({ ...app, recall: async () => null });
+    expect(codeOnly).toContain('its recall, within 1000 ms');
+    expect(codeOnly).not.toContain('returning greeting in place of the greeting');
+    expect(conversePolicyCardText(app)).not.toContain('recall');
+  });
+
   it('the card: a bare no hears lines.notConfirmed word for word where the app has it; the first end_call after a read-back not confirmed is refused', () => {
     const base = read(join(CONVERSE_FIXTURE_DIR, 'agent.yaml'), 'utf8');
     const lined = agentBusinessProblems(base.replace('lines:\n', 'lines:\n  notConfirmed: { en: "What should we change?", chat: { en: "What should we change in the chat?" } }\n')).value!;

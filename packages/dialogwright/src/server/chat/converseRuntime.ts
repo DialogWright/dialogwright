@@ -129,7 +129,8 @@ const isUnheardReadBacks = (u: unknown): boolean =>
 /**
  * A saved converse state as it was written (newConverseState's shape), or null. A state saved before a field
  * was kept loads as it is: a carried note absent is none (and one that is not text is dropped); a journey absent or not in its shape, none;
- * an unsent change absent or not in its shape, none; a heard read-back absent or not in its shape, none; the unheard read-backs absent or not in their shape, none (a single one saved alone, its action's entry).
+ * an unsent change absent or not in its shape, none; a heard read-back absent or not in its shape, none; the unheard read-backs absent or not in their shape, none (a single one saved alone, its action's entry);
+ * what the app's records hold about the number calling (caller.recalled) absent or not text, none.
  */
 export function stateOf(session: unknown): ConverseState | null {
   const s = session as Partial<ConverseState> | null;
@@ -155,6 +156,8 @@ export function stateOf(session: unknown): ConverseState | null {
   if (Object.hasOwn(s, 'unheardReadBacks') && !isUnheardReadBacks(s.unheardReadBacks)) delete s.unheardReadBacks;
   // The digits of the caller's turns (record_text_consent's numbers): not a list of digit strings, none.
   if (Object.hasOwn(s, 'callerDigits') && !(Array.isArray(s.callerDigits) && s.callerDigits.every((d) => typeof d === 'string' && /^\d+$/.test(d)))) delete s.callerDigits;
+  // What the app's records hold about the number calling (the recall's about): not text, none (a state saved before it was kept has none).
+  if (typeof s.caller === 'object' && s.caller !== null && Object.hasOwn(s.caller, 'recalled') && typeof s.caller.recalled !== 'string') delete s.caller.recalled;
   // A say line waiting to be checked as heard: not an id and a text, none.
   if (Object.hasOwn(s, 'consentSaid') && !(typeof s.consentSaid === 'object' && s.consentSaid !== null && typeof s.consentSaid.id === 'string' && typeof s.consentSaid.text === 'string')) delete s.consentSaid;
   // Where the call is among the journeys: one not in its shape loads as none (the turn starts it again, initialJourney).
@@ -228,6 +231,9 @@ export function converseChatRuntime(deps: ConverseChatDeps): ChatRuntime {
     jevTimeoutMs: deps.jevTimeoutMs,
     ...(deps.env !== undefined ? { env: deps.env } : {}),
     ...(deps.consentStore !== undefined ? { consentStore: deps.consentStore } : {}),
+    // The app's recall, asked on the start turn where the chat has a number (chat.callerNumberFromContext).
+    ...(app.recall !== undefined ? { recall: app.recall } : {}),
+    log: (line) => log(`chat ${line}`),
   });
 
   /** One turn: its words sent, the chat ended where the turn ended it, else saved. Whether it ended. */

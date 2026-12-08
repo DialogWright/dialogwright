@@ -370,8 +370,20 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
     return app;
   };
 
-  /** A turn's dependencies: the app's, each trace record written to the call's own trace. */
-  const turnDeps = (app: ConverseApp, e: ConverseCallEntry): ConverseDeps => ({ ...deps.converseDeps(app, e.callSid), trace: (r) => e.trace.write(r), ...(claimsRead !== undefined ? { onClaimsRead: claimsRead } : {}) });
+  /**
+   * A turn's dependencies: the app's (its recall, asked on the start turn where the call has a number), each trace record
+   * written to the call's own trace, and the server's log.
+   */
+  const turnDeps = (app: ConverseApp, e: ConverseCallEntry): ConverseDeps => {
+    const made = deps.converseDeps(app, e.callSid);
+    return {
+      ...made,
+      trace: (r) => e.trace.write(r),
+      ...(claimsRead !== undefined ? { onClaimsRead: claimsRead } : {}),
+      ...(made.recall === undefined && app.recall !== undefined ? { recall: app.recall } : {}),
+      ...(made.log === undefined && deps.log !== undefined ? { log: deps.log } : {}),
+    };
+  };
 
   /** A turn's end told (deps.onTurnEnd); a hook that throws is logged, never the call's failure. */
   const turnEnded = (callId: string): void => {

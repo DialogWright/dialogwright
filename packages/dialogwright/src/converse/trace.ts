@@ -179,6 +179,13 @@ export interface ConverseTraceRecord {
   /** The line said the business's bridge (lines.bridge) on a call while the model was slow to begin; never in `replies`. */
   bridge?: true;
   /**
+   * On the start turn: the app's recall (ConverseApp.recall) came back with what its records hold about the number
+   * calling. Never its values or what it said: those reach the greeting and the model only.
+   */
+  recalled?: true;
+  /** On the start turn: the app's recall threw (`error`) or was not in within its time (`timeout`), and the call went on without it. */
+  recallFailed?: 'error' | 'timeout';
+  /**
    * What the channel said the caller heard of the line's last reply, given with their words: whether they cut
    * in, whether they spoke before it began, and how many characters of it they heard (null: unknown). Never
    * the words themselves.
