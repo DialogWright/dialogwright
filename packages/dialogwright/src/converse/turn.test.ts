@@ -709,6 +709,21 @@ describe('converseTurn: the app\'s settings', () => {
   });
 });
 
+describe('converseTurn: the call an action belongs to', () => {
+  it('gives an action\'s code the call\'s id and its channel', async () => {
+    const seen: { callId: string; channel: string }[] = [];
+    const tools = { leave_note: async (_p: Record<string, string>, ctx: { callId: string; channel: string }) => (seen.push({ callId: ctx.callId, channel: ctx.channel }), 'left') };
+    const script = (): ModelEvent[][] => [[call('c1', 'leave_note', { note: 'the lamp' }), done('tool')], [text('Done.'), done()]];
+    for (const start of [fresh(), newConverseState({ appId: 'menders', callId: 'chat-1', channel: 'chat' })]) {
+      const h = harness(script(), { tools });
+      let s = await h.run(start, { kind: 'start' });
+      s = await h.run(s, { kind: 'text', text: 'leave a note about the lamp' });
+      await h.run(s, { kind: 'text', text: 'yes' });
+    }
+    expect(seen).toEqual([{ callId: 'call-1', channel: 'voice' }, { callId: 'chat-1', channel: 'chat' }]);
+  });
+});
+
 describe('converseTurn: ending the call', () => {
   it('says the closing line once when the model calls end_call with no goodbye of its own, records it and ends', async () => {
     const h = harness([[call('c1', 'end_call', {}), done('tool')]]);

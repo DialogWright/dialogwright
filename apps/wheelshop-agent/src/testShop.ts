@@ -31,6 +31,6 @@ export async function run(sys: Systems, tool: string, params: Record<string, str
   setClock(sys, nowMs);
   const impl = shopTools(sys)[tool];
   if (impl === undefined) throw new Error(`no action ${tool}`);
-  const result = await impl(params, { key, texts: o.texts ?? null, caller: { account: o.account === undefined ? params.account ?? null : o.account }, env: o.env ?? (() => undefined) });
+  const result = await impl(params, { key, texts: o.texts ?? null, caller: { account: o.account === undefined ? params.account ?? null : o.account }, env: o.env ?? (() => undefined), callId: 'test-call', channel: 'chat' });
   return { summary: String(result) };
 }

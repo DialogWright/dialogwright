@@ -118,8 +118,10 @@ export const UNCLEAR_ENDS_AT = 3;
  * the write's idempotency key, `texts` the app's sender (null where the server has none), `caller` what is
  * known of the caller (the number whole), and `env` one of the app's settings by name, read at call time (on
  * a host its own settings file over the server's): the app's code reads its settings here, never process.env.
+ * `callId` is the call's own id (the carrier's call id on a call, the chat's id on a chat) and `channel` whether it is
+ * a call or a chat, so a record the code writes can say which call it came from.
  */
-export type ToolImpl = (params: Record<string, string>, ctx: { key: string; texts: Texts | null; caller: ConverseState['caller']; env: (name: string) => string | undefined }) => Promise<unknown>;
+export type ToolImpl = (params: Record<string, string>, ctx: { key: string; texts: Texts | null; caller: ConverseState['caller']; env: (name: string) => string | undefined; callId: string; channel: ConverseState['channel'] }) => Promise<unknown>;
 
 export interface ConverseDeps {
   business: AgentBusiness;
@@ -683,7 +685,7 @@ async function runTool(t: Turn, name: string, params: Record<string, string>): P
   if (impl === undefined) ran = { ok: false, error: `the action "${name}" has no code` };
   else {
     try {
-      ran = { ok: true, result: await impl(params, { key: idempotencyKey(t.st.callId, name, params), texts: t.deps.texts, caller: t.st.caller, env: t.deps.env ?? (() => undefined) }) };
+      ran = { ok: true, result: await impl(params, { key: idempotencyKey(t.st.callId, name, params), texts: t.deps.texts, caller: t.st.caller, env: t.deps.env ?? (() => undefined), callId: t.st.callId, channel: t.st.channel }) };
     } catch (e) {
       ran = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
