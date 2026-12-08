@@ -1,4 +1,5 @@
 import type { IncomingText, TextContext, Texts } from '../../texts/types';
+import type { TextsOptIn } from '../../texts/optIn';
 import type { SlotCandidate, SlotContext, SlotSpec } from '../slots/types';
 import type { Ack } from '../fia';
 import type { Decision } from '../decision';
@@ -1676,6 +1677,12 @@ export interface App {
    * declined or unknown, each asks its own offer. Without it, every offer is asked where it is.
    */
   textConsent?: TextConsent;
+  /**
+   * Texts beyond a call (app.yaml's `texts`): the opt-in page (`optIn`), a public page at
+   * `/<app id>/texts` where a person gives a number and ticks a box to be texted, the consent kept in the
+   * consent store (TEXT_CONSENT) and a confirmation texted (texts/optIn.ts). Without it, no page.
+   */
+  texts?: { readonly optIn?: TextsOptIn };
   /**
    * Perception questions of the app's own, asked beside the engine's and the slots' on a spoken turn
    * (e.g. a part of the day the caller volunteers, or a move along what a summary offers). The app

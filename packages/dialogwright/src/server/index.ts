@@ -79,6 +79,8 @@ import { telnyxTextProvider } from '../texts/telnyx';
 import { telnyxPublicKey } from './voice/telnyxSignature';
 import { receivedRecord, recordingTexts, TextKeys, TextLimits, textAuditRow, numberRecorded, type ConsentRule } from '../texts/record';
 import { textDecider } from '../texts/decide';
+import { optInRoute, optInSettings, type TextsOptIn } from '../texts/optIn';
+import { verifyTurnstile } from '../texts/turnstile';
 import { sameNumber } from '../core/conditions';
 import type { IncomingText, TextProvider, TextRecord, Texts } from '../texts/types';
 import { lastFour } from '../core/callerNumber';
@@ -187,6 +189,11 @@ export interface ServerOverrides {
    * API: a test's fake (dialogwright/testing fakeTextProvider), so no test sends a text. A test seam, not a setting.
    */
   textProvider?: TextProvider;
+  /**
+   * How the opt-in page (texts/optIn.ts) asks Cloudflare whether a Turnstile token passed, in place of the
+   * global fetch: a test's fake, so no test asks Cloudflare. A test seam, not a setting.
+   */
+  turnstileFetch?: typeof fetch;
   /** With TRACE_STORE=s3://..., how the store is reached in place of the global fetch: a test seam, not a setting. */
   traceFetch?: typeof fetch;
   /**
@@ -956,7 +963,30 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     for (const w of made.warnings ?? []) pageWarnings.push(`${tag(a.id)}${w}`);
     return [...forApp(a.id, () => mountAppPages(base, made.routes)), ...builtIn(made.routes)];
   });
-  const routes = [...mounted.routes, ...pages, ...conversePages];
+  // Each app's opt-in page (texts.optIn: app.yaml's for a scripted app, agent.yaml's for an agent app), under
+  // /<app id> as its other pages, public: mounted whatever TEXT_CONSENT says, it takes a sign-up only with the
+  // app's consent store and sender, and says why where it cannot (texts/optIn.ts). Its confirmation goes
+  // through the app's own sender (recorded, limited and held to TEXT_CONSENT), after the consent is kept.
+  const optInPages = hosted.flatMap((a) => {
+    const optIn: TextsOptIn | undefined = isConverseApp(a.app) ? a.app.business.texts?.optIn : a.app.texts?.optIn;
+    if (optIn === undefined) return [];
+    const base = appPagesBase(a.id);
+    const store = consentApps.get(a.id)?.store ?? null;
+    const sender = textsOf(a.id);
+    const audit = auditOf(a.id);
+    const made = forApp(a.id, () => optInRoute({
+      appId: a.id, base, optIn, settings: optInSettings(a.env), store, texts: sender === null ? null : pageTexts(sender, audit),
+      recorded: async (r) => {
+        await audit.append(r.id, TEXT_CHANNEL, { type: 'consent', detail: { id: r.id, number: numberRecorded(r.number), status: r.status, source: r.source } });
+      },
+      now, log: (line) => log(`${tag(a.id)}${line}`), publicHost: config.publicHost,
+      verify: (secret, token, ip) => verifyTurnstile(secret, token, ip, overrides.turnstileFetch ?? fetch),
+      lang: isConverseApp(a.app) ? 'en' : defaultLocaleOf(a.app), ...(a.app.brand?.colors?.accent !== undefined ? { accent: a.app.brand.colors.accent } : {}),
+    }));
+    for (const w of made.warnings) pageWarnings.push(`${tag(a.id)}${w}`);
+    return forApp(a.id, () => mountAppPages(base, [made.route]));
+  });
+  const routes = [...mounted.routes, ...pages, ...conversePages, ...optInPages];
   validateRoutes(routes);
   if (bus || routes.some((r) => r.localOnly)) log(consoleExposure(config, localOnlyPaths(routes), routes.filter((r) => r.auth === 'console').map((r) => r.path)));
   for (const warning of [...(mounted.warnings ?? []), ...pageWarnings]) log(`WARNING: ${warning}`);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { converseChecks, formatResult, textChecks, googleCalendarChecks, hostChecks, languageChecks, main, noiseSuppressionChecks, runDoctor, settingsFileCheck, wordingChecks, type CheckId, type CheckResult, type DoctorDeps } from './doctor';
+import { converseChecks, formatResult, optInChecks, textChecks, googleCalendarChecks, hostChecks, languageChecks, main, noiseSuppressionChecks, runDoctor, settingsFileCheck, wordingChecks, type CheckId, type CheckResult, type DoctorDeps } from './doctor';
 import { main as cliMain } from '../define/cli';
 import { loadAppFolder, OLD_AGENT_MODE_FIX } from '../define/load';
 import { CONVERSE_FIXTURE_DIR } from '../testing/converse/app';
@@ -1171,5 +1171,44 @@ describe('texts in pnpm diagnose', () => {
 
   it('a setting the server would refuse fails, with the fix', () => {
     expect(textChecks({ ...base, TEXT_PROVIDER: 'telnyx' })).toEqual([{ id: 'texts', status: 'fail', message: expect.stringMatching(/^TEXT_PROVIDER is telnyx, but TELNYX_API_KEY is unset/), fix: 'fix the setting in the settings file, or unset TEXT_FROM to send no texts' }]);
+  });
+});
+
+describe('optInChecks (the opt-in page, texts.optIn)', () => {
+  const OPT_IN = {
+    business: 'Example Requests', purpose: 'Texts about your requests.',
+    wording: 'I agree to receive texts from Example Requests. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
+    confirmation: 'Example Requests: you are signed up. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
+    terms: 'https://www.example.com/terms', privacy: 'https://www.example.com/privacy', help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out.', version: '1',
+  };
+  const scripted = (texts: unknown = { optIn: OPT_IN }): string => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'app.yaml'), JSON.stringify({ id: 'requests', ...(texts === null ? {} : { texts }) }));
+    return dir;
+  };
+  const ready = { PUBLIC_HOST: 'line.example.com', TEXT_FROM: '+15555550100', TWILIO_ACCOUNT_SID: `AC${'0'.repeat(32)}`, TWILIO_AUTH_TOKEN: 'x', TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: '/tmp/consent', TURNSTILE_SITE_KEY: 's', TURNSTILE_SECRET_KEY: 'k' };
+
+  it('says nothing for an app with no page', () => {
+    expect(optInChecks(scripted(null), ready)).toEqual([]);
+  });
+
+  it('a page that can take sign-ups is ok, read from app.yaml or an agent app\'s agent.yaml', () => {
+    expect(optInChecks(scripted(), ready)).toEqual([{ id: 'texts', status: 'ok', message: expect.stringMatching(/^the opt-in page \/requests\/texts takes sign-ups/) }]);
+    const agent = tempDir();
+    writeFileSync(join(agent, 'app.yaml'), JSON.stringify({ id: 'visits', mode: 'agent' }));
+    writeFileSync(join(agent, 'agent.yaml'), JSON.stringify({ texts: { optIn: OPT_IN } }));
+    expect(optInChecks(agent, ready).map((r) => r.status)).toEqual(['ok']);
+  });
+
+  it('fails where it takes no sign-up: no consent store, no sender, no Turnstile keys', () => {
+    expect(optInChecks(scripted(), { ...ready, TEXT_CONSENT: 'off' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TEXT_CONSENT is off'), fix: expect.stringContaining('TEXT_CONSENT=record') });
+    expect(optInChecks(scripted(), { ...ready, TEXT_FROM: '' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TEXT_FROM is unset') });
+    expect(optInChecks(scripted(), { ...ready, TURNSTILE_SECRET_KEY: '' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY') });
+  });
+
+  it('warns of Turnstile off and of an address that is not the business\'s own, and fails a setting it refuses', () => {
+    expect(optInChecks(scripted(), { ...ready, TEXT_OPTIN_TURNSTILE: 'off', TURNSTILE_SITE_KEY: '', TURNSTILE_SECRET_KEY: '' }).map((r) => r.status)).toEqual(['ok', 'warn']);
+    expect(optInChecks(scripted(), { ...ready, PUBLIC_HOST: 'quick' }).map((r) => r.status)).toEqual(['ok', 'warn']);
+    expect(optInChecks(scripted(), { ...ready, TEXT_OPTIN_LIMIT_PER_DAY: '0' })).toEqual([{ id: 'texts', status: 'fail', message: expect.stringContaining('TEXT_OPTIN_LIMIT_PER_DAY'), fix: 'fix the setting in the settings file' }]);
   });
 });

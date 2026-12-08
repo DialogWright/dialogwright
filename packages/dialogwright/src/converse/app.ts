@@ -118,6 +118,11 @@ export function converseAppYamlProblems(text: string, file: string = APP_FILE): 
     const at = parsed.data.mode === undefined ? { line: 1, column: 1 } : positionOf(doc, lines, ['mode']);
     return { problems: [{ file, line: at.line, column: at.column, path: 'mode', message: `an agent app's app.yaml says "mode: agent"${parsed.data.mode === undefined ? ', and this one names no mode' : `, and this one says "${parsed.data.mode}"`}`, fix: 'write "mode: agent" in app.yaml' }] };
   }
+  if (parsed.data.texts !== undefined) {
+    // An agent app's opt-in page is agent.yaml's, beside the rest of its business: never read here, so never taken here.
+    const at = positionOf(doc, lines, ['texts']);
+    return { problems: [{ file, line: at.line, column: at.column, path: 'texts', message: 'an agent app\'s texts (the opt-in page) are agent.yaml\'s, and app.yaml\'s are not read', fix: 'move texts to agent.yaml' }] };
+  }
   return { problems: [], value: parsed.data };
 }
 

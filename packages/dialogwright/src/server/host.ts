@@ -65,9 +65,11 @@ export interface HostApp<A extends HostedApp = HostedApp> {
  * (CHAT_JWKS_URL), so each app's portal may use an identity provider of its own; and the number its texts are
  * sent from (TEXT_FROM: a business's own number, texts/settings.ts), the carrier they go through
  * (TEXT_PROVIDER: the one that number is on; the carriers' keys stay the server's) and its texts' abuse
- * limits (TEXT_LIMIT_PER_NUMBER, TEXT_LIMIT_PER_HOUR, TEXT_LIMIT_EXEMPT) and its consent rule (TEXT_CONSENT, TEXT_CONSENT_DIR). Absent there, the server's.
+ * limits (TEXT_LIMIT_PER_NUMBER, TEXT_LIMIT_PER_HOUR, TEXT_LIMIT_EXEMPT) and its consent rule (TEXT_CONSENT, TEXT_CONSENT_DIR),
+ * and its opt-in page's Turnstile keys and limits (TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, TEXT_OPTIN_TURNSTILE,
+ * TEXT_OPTIN_LIMIT_PER_HOUR, TEXT_OPTIN_LIMIT_PER_DAY: texts/optIn.ts). Absent there, the server's.
  */
-export const APP_OWN_SETTINGS: readonly string[] = ['HANDOFF_NUMBER', 'CHAT_AUDIENCE', 'CHAT_ISSUER', 'CHAT_JWKS_URL', 'TEXT_FROM', 'TEXT_PROVIDER', 'TEXT_LIMIT_PER_NUMBER', 'TEXT_LIMIT_PER_HOUR', 'TEXT_LIMIT_EXEMPT', 'TEXT_CONSENT', 'TEXT_CONSENT_DIR'];
+export const APP_OWN_SETTINGS: readonly string[] = ['HANDOFF_NUMBER', 'CHAT_AUDIENCE', 'CHAT_ISSUER', 'CHAT_JWKS_URL', 'TEXT_FROM', 'TEXT_PROVIDER', 'TEXT_LIMIT_PER_NUMBER', 'TEXT_LIMIT_PER_HOUR', 'TEXT_LIMIT_EXEMPT', 'TEXT_CONSENT', 'TEXT_CONSENT_DIR', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'TEXT_OPTIN_TURNSTILE', 'TEXT_OPTIN_LIMIT_PER_HOUR', 'TEXT_OPTIN_LIMIT_PER_DAY'];
 
 /**
  * What an app's own settings file sets beyond what the server reads from it (`ignored`), in two: the

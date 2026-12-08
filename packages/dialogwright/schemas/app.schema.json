@@ -1451,6 +1451,71 @@
       "additionalProperties": false,
       "description": "Consent to text for the whole call: asked once, on a call, right after the greeting (greeting_offer, then consent_texts with {last4}, then greet_after_offer), when the caller's number is kept and the app's callerOffer allows the first slot it covers. A yes is recorded as a consent row (scope: call); the slots it covers then use the caller's number without asking again. Never asked on a chat. Before a proposal at the greeting, after the caller-ID question at the greeting. Default: none, and every text offer is asked where it is."
     },
+    "texts": {
+      "description": "Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). An agent app gives it in agent.yaml instead. Default: none.",
+      "type": "object",
+      "properties": {
+        "optIn": {
+          "type": "object",
+          "properties": {
+            "business": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The business's name, as the page's title and heading show it, and as the confirmation text must name it."
+            },
+            "purpose": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the business texts about, shown under its name (for example \"Texts about your visits: reminders and updates when something changes.\")."
+            },
+            "wording": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The consent wording, word for word: the label of the box a person ticks, shown unticked. It must say STOP (in capitals) and \"rates may apply\" (for example \"I agree to receive texts from Example Co about my visits. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.\")."
+            },
+            "confirmation": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The text sent once a consent is kept, word for word. It must name the business and say HELP and STOP (in capitals) and \"rates may apply\"."
+            },
+            "terms": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^\\s<>\"']+$",
+              "description": "The business's terms page, linked under the form."
+            },
+            "privacy": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^\\s<>\"']+$",
+              "description": "The business's privacy page, linked under the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", and \"Reply HELP for help, STOP to opt out\"."
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "The page's wording version (for example \"2026-12-07\"), kept in each consent the page takes: change it whenever the wording changes."
+            }
+          },
+          "required": [
+            "business",
+            "purpose",
+            "wording",
+            "confirmation",
+            "terms",
+            "privacy",
+            "help",
+            "version"
+          ],
+          "additionalProperties": false,
+          "description": "The opt-in page, /<app id>/texts: a public page where a person gives a number and ticks a box to be texted, the consent kept in the consent store (TEXT_CONSENT) and a confirmation texted (TEXT_FROM). Default: none."
+        }
+      },
+      "additionalProperties": false
+    },
     "callData": {
       "description": "The data a call or chat came with that the app may read, by key: a custom parameter of the setup, a field of the setup frame or of the answer webhook, or the web chat's page context. Only the keys named here are kept, each recorded as its redact says; app code reads them with callDataOf(s), and the model never sees them unless callerState passes one. Default: none.",
       "type": "object",

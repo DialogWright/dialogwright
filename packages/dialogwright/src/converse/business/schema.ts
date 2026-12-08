@@ -6,6 +6,7 @@ import { checkAlways, identifier, matching, text } from '../../define/schema/com
 import { policyRuleEntry } from '../../define/schema/policy';
 import { TWILIO_TTS_PROVIDERS } from '../../channel/voiceProviders';
 import { MODEL_EFFORTS } from '../model/types';
+import { textsOptInSchema } from '../../texts/optIn';
 
 /**
  * agent.yaml: everything about a business the converse runtime (docs/designs/2026-11-11-agent-runtime.md)
@@ -614,6 +615,10 @@ export const agentBusinessSchema = z
       })
       .optional()
       .describe('Where a call goes when it is handed to a person: on a call, the runtime\'s own transfer_call puts the caller through on their request (while the business is open, by default), and a call the model has failed past limits.failuresPerCall is handed there after the handoff line. Nothing of the call is passed to the person.'),
+    texts: z
+      .strictObject({ optIn: textsOptInSchema.optional() })
+      .optional()
+      .describe('Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). Default: none.'),
   })
   .check(checkAlways(crossChecks))
   .describe('agent.yaml: the business the converse runtime speaks for.');

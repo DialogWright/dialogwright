@@ -318,6 +318,7 @@ function load(dir: string, problems: Problem[], documents: Map<string, { doc: Do
   if (converse) {
     seen.converse = true;
     if (valid.app?.personas !== undefined) problems.push(inFileOf(documents, 'app.yaml', ['personas'], 'personas reword a scripted app\'s lines (prompts.yaml), and an agent app has none: its lines are its agent.yaml\'s', 'delete "personas"'));
+    if (valid.app?.texts !== undefined) problems.push(inFileOf(documents, 'app.yaml', ['texts'], 'an agent app\'s texts (the opt-in page) are agent.yaml\'s, and app.yaml\'s are not read', 'move texts to agent.yaml'));
     // Its knowledge base, read as a scripted app's is, with what agent mode does not support refused (converse/knowledge.ts).
     if (existsNoFollow(join(root.real, 'kb'))) {
       const io = kbIo(root.real, problems, documents, contents);

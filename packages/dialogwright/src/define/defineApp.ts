@@ -1212,6 +1212,7 @@ function buildApp(config: LoadedConfig, code: AppCode, slots: Record<SlotId, Slo
   put(app, 'startCalls', a.onStart?.calls !== undefined && a.onStart.calls.length > 0 ? [...a.onStart.calls] : undefined);
   put(app, 'callerOffer', code.callerOffer);
   put(app, 'textConsent', a.textConsent === undefined ? undefined : { covers: [...a.textConsent.covers] });
+  put(app, 'texts', a.texts?.optIn === undefined ? undefined : { optIn: { ...a.texts.optIn } });
   put(app, 'questions', code.questions);
   put(app, 'brand', a.brand as AppBrand | undefined);
   put(app, 'console', a.console as ConsoleConfig | undefined);

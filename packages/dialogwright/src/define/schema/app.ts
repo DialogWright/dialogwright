@@ -11,6 +11,7 @@ import { whenSchema } from './condition';
 import { CHAT_DATA_KEY, HEADER_NAME } from '../../core/transfer';
 import { hoursProblems } from '../../core/hours';
 import { PERSONA_FILE, PERSONA_VALUE } from './persona';
+import { textsOptInSchema } from '../../texts/optIn';
 
 /** How an app's conversation is run (app.yaml's `mode`): scripted, the default, or agent (agent.yaml, the converse runtime, the one agent mode). The name `converse` was this mode's before the rename and is refused with RENAMED_MODE_FIX. */
 export const APP_MODES = ['scripted', 'agent'] as const;
@@ -23,7 +24,7 @@ const NUMBER_LOCALE_KEY = new RegExp(`(?:${E164.source})|(?:${ENV_REFERENCE.sour
 
 /**
  * app.yaml: who the app is and how it presents itself. It mirrors the App contract's presentation
- * fields (id, brand, console, voice, handoff, wording, thresholds, carrySlots, unsureIntent, changeSlotWithValue, anythingElseSilence, ackIntent, callerNumber, textConsent, callData, startParameters, transfer, hours, onStart, fixtures, testing, and the
+ * fields (id, brand, console, voice, handoff, wording, thresholds, carrySlots, unsureIntent, changeSlotWithValue, anythingElseSilence, ackIntent, callerNumber, textConsent, texts, callData, startParameters, transfer, hours, onStart, fixtures, testing, and the
  * non-text parts of prompts); the dialog itself lives in intents.yaml, forms.yaml, prompts.yaml,
  * policy.yaml and identity.yaml.
  */
@@ -791,6 +792,10 @@ export const appSchema = z
     callerNumber: callerNumber.optional(),
     records: records.optional(),
     textConsent: textConsent.optional(),
+    texts: z
+      .strictObject({ optIn: textsOptInSchema.optional() })
+      .optional()
+      .describe('Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). An agent app gives it in agent.yaml instead. Default: none.'),
     callData: z
       .record(identifier(), callDataKey)
       .optional()

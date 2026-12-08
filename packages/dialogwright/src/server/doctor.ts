@@ -22,7 +22,8 @@ import { GOOGLE_CALENDAR_KEY_FILE } from '../converse/sources/googleCalendar';
 import { envVariableOf } from '../core/app/envReference';
 import { generatedWordingOf, identifierVarsFrom } from '../render/config';
 import { buildSlot } from '../slots/defineSlot';
-import { textSettings } from '../texts/settings';
+import { textConsentSettings, textSettings } from '../texts/settings';
+import { OPT_IN_PATH, optInClosed, optInSettings, textsOptInSchema, type OptInSettings } from '../texts/optIn';
 import { telnyxPublicKey } from './voice/telnyxSignature';
 import { appModelKeyMissing, appModelLabel, holdLabel, inceptionTemperatureNotes, providerSettingsLabel, renderModelSource, renderModelSourceLabel, renderSettings, resolveAppRenderProvider } from '../render/providers';
 import { CALL_DATA_VALUE_MAX, writableValue } from '../channel/callData';
@@ -331,6 +332,8 @@ export async function runDoctor(o: DoctorOptions, deps: DoctorDeps = defaultDoct
   if (o.appDir !== undefined) results.push(...converseChecks(o.appDir, o.env, config));
   // Texts: the number they are sent from and the Twilio account, from the settings alone (nothing is sent).
   results.push(...textChecks(o.env));
+  // The opt-in page (texts.optIn), for an app that has one: whether it can take a sign-up, from the settings alone.
+  if (o.appDir !== undefined) results.push(...optInChecks(o.appDir, o.env));
   if (o.appDir !== undefined) results.push(...recordsChecks(o.appDir, config));
   // The app's languages as the carriers listed are sent them: a tag with no region, a recognizer that hears English only.
   if (o.appDir !== undefined) results.push(...languageChecks(o.appDir, config));
@@ -582,6 +585,56 @@ export function textChecks(env: Env): CheckResult[] {
   if (isPublicKey) out.push({ id: 'texts', status: 'warn', message: 'TELNYX_API_KEY is the account\'s public key, which checks webhooks and sends nothing', fix: keyFix });
   else if (!t.apiKey.startsWith('KEY')) out.push({ id: 'texts', status: 'warn', message: `TELNYX_API_KEY does not start with KEY, as a Telnyx API key does (${t.apiKey.length} characters)`, fix: keyFix });
   if (t.publicKey === null && signatures) out.push(unchecked);
+  return out;
+}
+
+/** An app folder's id and its opt-in page (texts.optIn: app.yaml's, or agent.yaml's for an agent app), read from the YAML alone; null where it has none or it does not read. */
+function optInOf(appDir: string): { id: string; optIn: unknown } | null {
+  try {
+    const app = parseYaml(readFileSync(join(appDir, APP_FILE), 'utf8')) as { id?: unknown; mode?: unknown; texts?: { optIn?: unknown } } | null;
+    if (typeof app?.id !== 'string') return null;
+    const from = app.mode === 'agent' ? (parseYaml(readFileSync(join(appDir, AGENT_FILE), 'utf8')) as { texts?: { optIn?: unknown } } | null) : app;
+    const optIn = from?.texts?.optIn;
+    return optIn === undefined ? null : { id: app.id, optIn };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The opt-in page (texts.optIn; the guide's 13.17), for an app that has one: whether it can take a sign-up
+ * (a consent store, TEXT_CONSENT; a sender, TEXT_FROM; Turnstile's keys unless TEXT_OPTIN_TURNSTILE=off), its
+ * settings, Turnstile off, and an address a reviewer cannot rely on (a quick tunnel, a laptop). From the
+ * settings and the YAML alone: Cloudflare is not asked and no text is sent.
+ */
+export function optInChecks(appDir: string, env: Env): CheckResult[] {
+  const found = optInOf(appDir);
+  if (found === null) return [];
+  const page = `the opt-in page /${found.id}${OPT_IN_PATH}`;
+  if (!textsOptInSchema.safeParse(found.optIn).success) return [{ id: 'texts', status: 'fail', message: `${page}: texts.optIn does not check: the server will not start`, fix: 'run pnpm check on the app folder, and fix each line it prints' }];
+  let settings: OptInSettings;
+  try {
+    settings = optInSettings(env);
+  } catch (e) {
+    return [{ id: 'texts', status: 'fail', message: `${page}: ${messageOf(e)}: the server will not start`, fix: 'fix the setting in the settings file' }];
+  }
+  const read = <T>(f: () => T): T | null => {
+    try {
+      return f();
+    } catch {
+      return null;
+    }
+  };
+  const store = read(() => textConsentSettings(env))?.mode;
+  const closed = optInClosed({ store: store !== undefined && store !== 'off', texts: read(() => textSettings(env)) != null, settings });
+  const out: CheckResult[] = [];
+  if (closed !== null) out.push({ id: 'texts', status: 'fail', message: `${page} takes no sign-up: ${closed.setting}`, fix: closed.fix });
+  else out.push({ id: 'texts', status: 'ok', message: `${page} takes sign-ups: each consent kept in TEXT_CONSENT_DIR, a confirmation texted, ${settings.turnstile ? 'Turnstile on' : 'Turnstile off'}, at most ${settings.perHour} an hour from one address and ${settings.perDay} a day` });
+  if (!settings.turnstile) out.push({ id: 'texts', status: 'warn', message: `${page}: TEXT_OPTIN_TURNSTILE=off: a sign-up is taken with no check that a person sent it`, fix: 'set TEXT_OPTIN_TURNSTILE=on (the default) with TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY: off is only for a test or a page with no public address' });
+  const host = (env.PUBLIC_HOST?.trim() ?? '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (host === '' || host === 'quick' || isLoopbackHost(host) || host.endsWith('.trycloudflare.com')) {
+    out.push({ id: 'texts', status: 'warn', message: `${page} is at no address of the business's own (PUBLIC_HOST ${host === '' ? 'unset' : host}): a carrier's reviewer must open it with no warning page in front of it`, fix: 'serve the line at a hostname of the business\'s own (a named tunnel or the business\'s domain), and give the reviewer https://<that hostname>' + `/${found.id}${OPT_IN_PATH}` });
+  }
   return out;
 }
 
@@ -1078,6 +1131,7 @@ export function hostChecks(host: ResolvedHost, env: Env, platform: NodeJS.Platfo
     out.push(...wordingChecks(app.dir, read.env).map(tag));
     out.push(...agentChecks(app.dir).map(tag));
     out.push(...textChecks(read.env).map(tag));
+    out.push(...optInChecks(app.dir, read.env).map(tag));
     const server = serverConfigOf(env);
     // An agent app's calls (its voices, its transfer number): only where a call reaches it, the default or a number listed for it.
     out.push(...converseChecks(app.dir, read.env, server === null ? null : { ...server, voiceProviders: reached.has(app.id) ? server.voiceProviders : [] }).map(tag));

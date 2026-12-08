@@ -1874,6 +1874,71 @@
         "number"
       ],
       "additionalProperties": false
+    },
+    "texts": {
+      "description": "Texts beyond a call: the opt-in page (optIn), a public page at /<app id>/texts where a person signs up to be texted (decided 2026-12-07). Default: none.",
+      "type": "object",
+      "properties": {
+        "optIn": {
+          "type": "object",
+          "properties": {
+            "business": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The business's name, as the page's title and heading show it, and as the confirmation text must name it."
+            },
+            "purpose": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the business texts about, shown under its name (for example \"Texts about your visits: reminders and updates when something changes.\")."
+            },
+            "wording": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The consent wording, word for word: the label of the box a person ticks, shown unticked. It must say STOP (in capitals) and \"rates may apply\" (for example \"I agree to receive texts from Example Co about my visits. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.\")."
+            },
+            "confirmation": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The text sent once a consent is kept, word for word. It must name the business and say HELP and STOP (in capitals) and \"rates may apply\"."
+            },
+            "terms": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^\\s<>\"']+$",
+              "description": "The business's terms page, linked under the form."
+            },
+            "privacy": {
+              "type": "string",
+              "pattern": "^https:\\/\\/[^\\s<>\"']+$",
+              "description": "The business's privacy page, linked under the form."
+            },
+            "help": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", and \"Reply HELP for help, STOP to opt out\"."
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "The page's wording version (for example \"2026-12-07\"), kept in each consent the page takes: change it whenever the wording changes."
+            }
+          },
+          "required": [
+            "business",
+            "purpose",
+            "wording",
+            "confirmation",
+            "terms",
+            "privacy",
+            "help",
+            "version"
+          ],
+          "additionalProperties": false,
+          "description": "The opt-in page, /<app id>/texts: a public page where a person gives a number and ticks a box to be texted, the consent kept in the consent store (TEXT_CONSENT) and a confirmation texted (TEXT_FROM). Default: none."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": [
