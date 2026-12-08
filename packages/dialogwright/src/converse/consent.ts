@@ -44,13 +44,19 @@ export const AGREES_TO_TEXTS: QuestionMap = {
     instructions: "Read asked and answered. asked is what a business's line (a phone call or a chat) last said to a caller, as the caller heard it, and answered is what the caller said right after it. Does the caller agree to be texted by the business?",
     criteria: {
       true: 'The caller agrees to receive texts from the business, or asks for them',
-      false: 'The caller declines texts, answers something else, or was not asked whether they may be texted',
+      false: 'The caller declines texts, or answers something else',
     },
   },
 };
 
-/** The bar the decision model's reading must reach, with the model's yes, for a record to be granted. */
-export const CONSENT_AT = 0.7;
+/**
+ * The bar the decision model's reading must reach, with the model's yes, for a record to be granted. 0.6, chosen on the
+ * 97 readings of the simulated callers of 2026-12-07 (fix round 1), each labelled by what the caller said: the lowest
+ * reading of a clear agreement was 0.66 ("Yes, text is ok.") and the highest of a refusal 0.47 ("No, texting isn't okay
+ * for me."), so 0.7 declined two clear yeses and 0.6 sits between them. The model's own answer is the second guard: a
+ * refusal it reads as no is declined whatever the reading.
+ */
+export const CONSENT_AT = 0.6;
 
 /** Whether agent.yaml has the action on (`texts.consent.record: on`): in the gate, and offered where the app has a consent store. */
 export function textConsentOn(b: AgentBusiness): boolean {
@@ -138,9 +144,16 @@ export function consentDraftOf(o: { app: string; number: string; channel: 'chat'
   };
 }
 
-/** What the model is told once a record is kept: one short fact, with the line said after it where one was. */
+/**
+ * What the model is told of a granted record after which the line said texts.consent.say: the fact, and that the line has
+ * already said the business's disclosure, as context (fix round 1, 2026-12-07). The line's own words are in the
+ * conversation as the line's (the round's own message), never quoted here: quoted, the model said them again.
+ */
+export const CONSENT_DISCLOSED = 'Recorded: the caller agreed to texts. The line has already said the business\'s disclosure about texts to them, after your words.';
+
+/** What the model is told once a record is kept: one short fact, and where the say line was said, that it was (CONSENT_DISCLOSED). */
 export function consentResult(status: 'granted' | 'declined', modelAnswer: string, said: string | undefined): string {
-  if (status === 'granted') return said === undefined ? 'Recorded: the caller agreed to texts.' : `Recorded: the caller agreed to texts. The line says this to them right after your words: "${said}"`;
+  if (status === 'granted') return said === undefined ? 'Recorded: the caller agreed to texts.' : CONSENT_DISCLOSED;
   return modelAnswer === 'yes' ? 'Recorded: no consent to texts. The line did not read the caller\'s words as a clear yes to being texted.' : 'Recorded: no consent to texts.';
 }
 

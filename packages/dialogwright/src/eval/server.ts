@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { isConverseApp, type ConverseApp } from '../converse/app';
 import type { ConverseModel, ModelEffort } from '../converse/model/types';
 import type { Opener } from '../converse/business/schema';
@@ -81,6 +81,20 @@ export function transferEnv(app: HostedApp, env: Record<string, string | undefin
   return env[name]?.trim() ? env : { ...env, [name]: EVAL_TRANSFER_NUMBER };
 }
 
+/**
+ * The consent store of one simulated call's server (fix round 1, 2026-12-07): where TEXT_CONSENT keeps one (record or
+ * required), a folder of the call's own, under TEXT_CONSENT_DIR where the run gives one (named by the call's server folder,
+ * so a run's records stay together and readable after it) or in the call's own folder; otherwise `env` as it is. Calls run
+ * in parallel, and personas reuse numbers, so in one folder a call's record could supersede another's (a decline in one
+ * refused the photo text of a call that had a grant, the measured run of 2026-12-07).
+ */
+export function consentEnv(env: Record<string, string | undefined>, dir: string): Record<string, string | undefined> {
+  const mode = env.TEXT_CONSENT?.trim() ?? '';
+  if (mode !== 'record' && mode !== 'required') return env;
+  const root = env.TEXT_CONSENT_DIR?.trim();
+  return { ...env, TEXT_CONSENT_DIR: root !== undefined && root !== '' ? join(root, basename(dir)) : join(dir, 'consent') };
+}
+
 export interface EvalServer {
   /** The chat's address. */
   url: string;
@@ -90,6 +104,8 @@ export interface EvalServer {
   ws: string;
   auditDir: string;
   traceDir: string;
+  /** The call's own consent store's folder (consentEnv), where TEXT_CONSENT keeps one. */
+  consentDir?: string;
   /** Each turn's end on this server, a chat's or a call's, for the driver (driveChat's and driveVoice's turnEnds). */
   turnEnds: TurnEnds;
   close(): Promise<void>;
@@ -105,7 +121,10 @@ export async function startEvalServer(app: HostedApp, env: Record<string, string
   const voice = o.channel === 'voice';
   // The voice path runs on the converse runtime alone (its turns' ends are what the driver ends a reply on).
   if (voice && !isConverseApp(app)) throw new Error(`the voice path is for an agent app (app.yaml mode: agent); ${app.id} is a scripted app`);
-  const serverEnv: Record<string, string | undefined> = { ...transferEnv(app, voice ? voiceEnv(env) : env), AUDIT_DIR: auditDir, TRACE_DIR: traceDir };
+  const given = transferEnv(app, voice ? voiceEnv(env) : env);
+  const consented = consentEnv(given, dir);
+  const consentDir = consented !== given ? consented.TEXT_CONSENT_DIR : undefined;
+  const serverEnv: Record<string, string | undefined> = { ...consented, AUDIT_DIR: auditDir, TRACE_DIR: traceDir };
   let running: RunningServer;
   const ends = turnEndSignal();
   const base = { host: '127.0.0.1', log: () => {}, env: serverEnv, onTurnEnd: ends.ended, ...(o.onClaimsRead !== undefined ? { onClaimsRead: o.onClaimsRead } : {}), ...(o.textProvider !== undefined ? { textProvider: o.textProvider } : {}), ...(o.client !== undefined ? { client: o.client } : {}) };
@@ -117,5 +136,5 @@ export async function startEvalServer(app: HostedApp, env: Record<string, string
   } else {
     running = await startServer(loadConfig(serverEnv), base);
   }
-  return { url: `ws://127.0.0.1:${running.port}/chat`, http: `http://127.0.0.1:${running.port}`, ws: `ws://127.0.0.1:${running.port}`, auditDir, traceDir, turnEnds: ends, close: () => running.close() };
+  return { url: `ws://127.0.0.1:${running.port}/chat`, http: `http://127.0.0.1:${running.port}`, ws: `ws://127.0.0.1:${running.port}`, auditDir, traceDir, ...(consentDir !== undefined ? { consentDir } : {}), turnEnds: ends, close: () => running.close() };
 }

@@ -1199,7 +1199,7 @@ describe('optInChecks (the opt-in page, texts.optIn)', () => {
     business: 'Example Requests', purpose: 'Texts about your requests.',
     wording: 'I agree to receive texts from Example Requests. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
     confirmation: 'Example Requests: you are signed up. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
-    terms: 'https://www.example.com/terms', privacy: 'https://www.example.com/privacy', help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out.', version: '1',
+    terms: 'https://www.example.com/terms', privacy: 'https://www.example.com/privacy', help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase.', version: '1',
   };
   const scripted = (texts: unknown = { optIn: OPT_IN }): string => {
     const dir = tempDir();

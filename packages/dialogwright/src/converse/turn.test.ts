@@ -4865,7 +4865,7 @@ describe('record_text_consent', () => {
     expect(h.said.slice(-2)).toEqual([['Great.', false], [SAY, true]]);
     expect(h.traces.at(-1)!.replies).toEqual(['Great.', SAY]);
     expect(store.history('menders', CALLER_NUMBER)[0]!.evidence).toMatchObject({ said: SAY });
-    expect(JSON.stringify(s.messages.at(-1))).toContain(SAY);
+    expect(JSON.stringify(s.messages)).toContain(SAY);
   });
 
   it('the say line, written beside end_call, is said after the goodbye and before the call ends', async () => {
@@ -4930,20 +4930,59 @@ describe('record_text_consent', () => {
     expect(h.traces.at(-1)!.textConsents).toEqual([{ id: null, status: 'granted', number: '...0142', failed: true }]);
   });
 
-  it('a round with only the consent action and text ends the turn as a notes-only round does: the lead-in check asked, the model asked once more only at its bar', async () => {
+  it('a round with only the consent action is never the reply\'s end: the model is always asked once more, with no lead-in reading, and the say line comes before its answer (fix round 1, 2026-12-07)', async () => {
     const store = memoryConsentStore();
-    const ends = harness([[text(ASK), done()], yes(), [text('Never asked.'), done()]], { edit: on, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.1 } });
-    let s = await upToAsk(ends);
-    await ends.run(s, { kind: 'text', text: 'Yes.' });
-    expect(ends.model.requests).toHaveLength(2);
-    expect(ends.said.at(-1)).toEqual(['Great.', true]);
-    expect(ends.jev.asked.some((q) => 'onlyChecking' in q.questions)).toBe(true);
-    const again = harness([[text(ASK), done()], [text('Let me set that up.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('g1', 'unanswered_question', { question: 'Whether texts cost anything' }), done('tool')], [done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.95 } });
-    s = await upToAsk(again);
-    await again.run(s, { kind: 'text', text: 'Yes, does it cost anything?' });
-    expect(again.model.requests).toHaveLength(3);
-    // The lead-in, then the say line, the last piece final once the empty answer is in.
-    expect(again.said.slice(-2)).toEqual([['Let me set that up.', false], [SAY, true]]);
+    const goesOn = harness([[text(ASK), done()], yes(), [text('What day suits you?'), done()]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.1 } });
+    let s = await upToAsk(goesOn);
+    await goesOn.run(s, { kind: 'text', text: 'Yes.' });
+    expect(goesOn.model.requests).toHaveLength(3);
+    expect(goesOn.said.slice(-3)).toEqual([['Great.', false], [SAY, false], ['What day suits you?', true]]);
+    // No reading of the lead-in: a record is no note.
+    expect(goesOn.jev.asked.some((q) => 'onlyChecking' in q.questions)).toBe(false);
+    // The answer asked once more is marked in the trace, as after notes.
+    expect(goesOn.traces.at(-1)!.model.requests?.at(-1)?.afterNotes).toEqual({ said: 'What day suits you?'.length });
+  });
+
+  it('asked once more after a record, an empty answer ends the turn on the say line, said final; with no say line, on the model\'s words', async () => {
+    const empty = harness([[text(ASK), done()], yes(), [done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(empty);
+    await empty.run(s, { kind: 'text', text: 'Yes.' });
+    expect(empty.model.requests).toHaveLength(3);
+    expect(empty.said.slice(-2)).toEqual([['Great.', false], [SAY, true]]);
+    const plain = harness([[text(ASK), done()], yes(), [done()]], { edit: on, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    s = await upToAsk(plain);
+    await plain.run(s, { kind: 'text', text: 'Yes.' });
+    expect(plain.model.requests).toHaveLength(3);
+    expect(plain.said.at(-1)).toEqual(['Great.', true]);
+  });
+
+  it('a round of a record and a note is asked once more whatever the lead-in reading; a note alone keeps its own rule', async () => {
+    const both = harness([[text(ASK), done()], [text('Let me set that up.'), call('t1', 'record_text_consent', { answer: 'yes', number: 'caller' }), call('g1', 'unanswered_question', { question: 'Whether texts cost anything' }), done('tool')], [text('Anything else?'), done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9, onlyChecking: 0.1 } });
+    let s = await upToAsk(both);
+    await both.run(s, { kind: 'text', text: 'Yes, does it cost anything?' });
+    expect(both.model.requests).toHaveLength(3);
+    expect(both.said.slice(-3)).toEqual([['Let me set that up.', false], [SAY, false], ['Anything else?', true]]);
+    const note = harness([[text(ASK), done()], [text('Let me check that.'), call('g1', 'unanswered_question', { question: 'Whether texts cost anything' }), done('tool')], [text('Never asked.'), done()]], { edit: withSay, consentStore: memoryConsentStore(), reading: { yes: 0.95, no: 0.05, onlyChecking: 0.1 } });
+    s = await upToAsk(note);
+    await note.run(s, { kind: 'text', text: 'Does it cost anything?' });
+    expect(note.model.requests).toHaveLength(2);
+    expect(note.said.at(-1)).toEqual(['Let me check that.', true]);
+  });
+
+  it('the say line is kept in the conversation as the line\'s own words, and the model is told only the fact and that the line has said the disclosure (fix round 1)', async () => {
+    const store = memoryConsentStore();
+    const h = harness([[text(ASK), done()], yes(), [text('What day suits you?'), done()]], { edit: withSay, consentStore: store, reading: { yes: 0.95, no: 0.05, agreesToTexts: 0.9 } });
+    let s = await upToAsk(h);
+    s = await h.run(s, { kind: 'text', text: 'Yes.' });
+    const round = s.messages.find((m) => m.role === 'assistant' && m.content.some((c) => c.type === 'tool_call' && c.name === 'record_text_consent'))!;
+    // The text before the call, as said: the model's words, then the say line, one text (what was heard rewrites it whole).
+    expect(round.content.map((c) => c.type)).toEqual(['text', 'tool_call']);
+    expect((round.content[0] as { text: string }).text).toBe(`Great. ${SAY}`);
+    const result = s.messages.flatMap((m) => m.content).find((c) => c.type === 'tool_result' && c.id === 't1') as { content: string };
+    expect(result.content).toBe('Recorded: the caller agreed to texts. The line has already said the business\'s disclosure about texts to them, after your words.');
+    expect(result.content).not.toContain(SAY);
+    // The request asked once more sees it, as the line's.
+    expect(JSON.stringify(h.model.requests.at(-1)!.messages)).toContain(SAY);
   });
 
   it('a number the caller said on an earlier turn is recorded; one the caller never said is refused as invalid and nothing is recorded', async () => {

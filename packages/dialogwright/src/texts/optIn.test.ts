@@ -35,7 +35,7 @@ const OPT_IN: TextsOptIn = {
   confirmation: 'Example Visits: you are signed up for texts about your visits. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
   terms: 'https://www.example.com/terms',
   privacy: 'https://www.example.com/privacy',
-  help: 'Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
+  help: 'Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase.',
   version: '2026-12-07',
 };
 
@@ -132,9 +132,16 @@ describe('textsOptInSchema', () => {
   });
 
   it('refuses help without STOP, HELP or the rates notice', () => {
-    expect(issues({ help: 'Message frequency varies. Reply HELP for help. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^help: .*STOP.* -> add "Reply STOP to opt out" to help/)]);
-    expect(issues({ help: 'Reply STOP to opt out. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^help: .*HELP.* -> add "Reply HELP for help" to help/)]);
-    expect(issues({ help: 'Reply HELP for help, STOP to opt out.' })).toEqual([expect.stringMatching(/^help: .*rates may apply.* -> .+/)]);
+    expect(issues({ help: 'Message frequency varies. Reply HELP for help. Msg & data rates may apply. Consent is not a condition of purchase.' })).toEqual([expect.stringMatching(/^help: .*STOP.* -> add "Reply STOP to opt out" to help/)]);
+    expect(issues({ help: 'Reply STOP to opt out. Msg & data rates may apply. Consent is not a condition of purchase.' })).toEqual([expect.stringMatching(/^help: .*HELP.* -> add "Reply HELP for help" to help/)]);
+    expect(issues({ help: 'Reply HELP for help, STOP to opt out. Consent is not a condition of purchase.' })).toEqual([expect.stringMatching(/^help: .*rates may apply.* -> .+/)]);
+  });
+
+  it('refuses help that does not say consent is not a condition of purchase, naming the fix', () => {
+    expect(issues({ help: 'Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.' })).toEqual([expect.stringMatching(/^help: .*not a condition of purchase.* -> add "Consent is not a condition of purchase\." to help/)]);
+    expect(issues({ help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is optional.' })).toEqual([expect.stringMatching(/^help: .*not a condition of purchase/)]);
+    expect(issues({ help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is NOT a condition of any purchase.' })).toEqual([]);
+    expect(issues({ help: 'Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase.' })).toEqual([]);
   });
 
   it('takes numbers: us-ca or any, and nothing else', () => {

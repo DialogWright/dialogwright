@@ -269,7 +269,7 @@ export async function runEval(o: EvalRun): Promise<EvalOutcome> {
     voice
       ? 'Each call came from the number the persona calls from (callingFrom), or from a 555 number of the harness\'s own.'
       : 'A chat carries a caller number only where the persona names one (callingFrom): an agent app takes it from the chat\'s context on the harness\'s own server (never a deployed setting); any other persona who would be recognized by the number they call from can only name who they are.',
-    ...(perCall ? ['Each call ran on a server of its own, on the app made fresh: no call saw what another booked.'] : ['Every call ran on one server, so a later call sees what earlier ones booked.']),
+    ...(perCall ? ['Each call ran on a server of its own, on the app made fresh: no call saw what another booked (nor, with TEXT_CONSENT on, another\'s consent records).'] : ['Every call ran on one server, so a later call sees what earlier ones booked.']),
     ...(timeoutMs !== undefined ? [`Each model request ran to its end (up to 30 s) and its true time was recorded; the timeouts are the turns that would have reached the line's own ${timeoutMs} ms (no first event within half of it, or not done within it), worked out from those times.`] : []),
     ...(voice
       ? [

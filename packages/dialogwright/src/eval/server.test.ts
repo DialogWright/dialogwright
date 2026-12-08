@@ -8,7 +8,7 @@ import { fakeModel } from '../converse/model/fake';
 import { CONVERSE_FIXTURE_DIR } from '../testing/converse/app';
 import { CALLER, done, text } from '../testing/converse/chat';
 import { driveChat } from './chatDriver';
-import { EVAL_MODEL_TIMEOUT_MS, evalApp, startEvalServer, type EvalServer } from './server';
+import { consentEnv, EVAL_MODEL_TIMEOUT_MS, evalApp, startEvalServer, type EvalServer } from './server';
 
 /**
  * The server a simulated call runs on (eval/server.ts): for an agent app, a server of its own per call,
@@ -88,6 +88,22 @@ describe('startEvalServer', () => {
     expect(made).toBe(2);
     expect(a.auditDir).not.toBe(b.auditDir);
     expect(a.traceDir).not.toBe(b.traceDir);
+  });
+
+  it('gives each call a consent store of its own where TEXT_CONSENT keeps one: a folder per call under TEXT_CONSENT_DIR (or the call\'s own folder), so calls in parallel on one number never supersede each other\'s records', async () => {
+    expect(consentEnv({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/runs/consent' }, '/work/server-3')).toEqual({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join('/runs/consent', 'server-3') });
+    expect(consentEnv({ TEXT_CONSENT: 'record' }, '/work/server-4')).toEqual({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: join('/work/server-4', 'consent') });
+    // Off (or unset): nothing changes, as the server keeps no store.
+    expect(consentEnv({ TEXT_CONSENT: 'off', TEXT_CONSENT_DIR: '/runs/consent' }, '/work/server-5')).toEqual({ TEXT_CONSENT: 'off', TEXT_CONSENT_DIR: '/runs/consent' });
+    expect(consentEnv({}, '/work/server-6')).toEqual({});
+    const root = folder();
+    const app = defineConverseApp(deployedApp(), { tools: { availability: async () => [], book: async () => 'booked' } });
+    const a = await startEvalServer(app, { ...env(folder()), TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: root }, { work: folder(), converseModel: () => fakeModel([]) });
+    servers.push(a);
+    const b = await startEvalServer(app, { ...env(folder()), TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: root }, { work: folder(), converseModel: () => fakeModel([]) });
+    servers.push(b);
+    expect(a.consentDir).not.toBe(b.consentDir);
+    expect([a.consentDir, b.consentDir].every((d) => d !== undefined && d.startsWith(root))).toBe(true);
   });
 
   it('gives each call\'s app the model a run names, at its effort (none where it says none), and the eval\'s long timeout, leaving the app as it is', () => {

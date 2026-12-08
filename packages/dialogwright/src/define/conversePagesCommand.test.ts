@@ -138,7 +138,12 @@ describe('the pages of an agent app that records an answer about texts (record_t
     expect(card).not.toContain('nor on an unclear turn');
     const journeys = edited((t) => `${t}${LEAVE_NOTE_ACTION}${JOURNEYS_YAML}texts:\n  consent:\n    record: on\n`);
     expect(conversePolicyCardText(journeys)).toContain('(never on a silence, nor on an unclear turn, whose words the line could not follow)');
-    expect(card).toContain(`(\`said\`): "${SAY}"`);
+    // The say line quoted once, with no stop after its own (fix round 1); one with none gets one.
+    expect(card).toContain(`(\`said\`) and in the conversation as the line's own words: "${SAY}" On a call`);
+    expect(card).not.toContain(`"${SAY}".`);
+    expect(conversePolicyCardText(edited((t) => `${t}texts:\n  consent:\n    record: on\n    say: { en: "Reply STOP to stop" }\n`))).toContain('"Reply STOP to stop". On a call');
+    // A round of records is never the reply's end: always asked once more (fix round 1).
+    expect(card).toContain('is never the reply\'s end: the record is kept, the say line said where it was granted, and the agent model is always asked once more');
     expect(conversePolicyMatrixText(on)).toContain('record_text_consent · level 0 · no rules\n  every caller  ALLOW');
     expect(converseAppMapText(on)).toContain('a_record_text_consent');
     expect(conversePolicyCardText(app)).not.toContain('record_text_consent');

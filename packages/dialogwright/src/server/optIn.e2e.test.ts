@@ -33,7 +33,7 @@ const OPT_IN: TextsOptIn = {
   confirmation: 'Example Requests: you are signed up for texts about your requests. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
   terms: 'https://www.example.com/terms',
   privacy: 'https://www.example.com/privacy',
-  help: 'Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.',
+  help: 'Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase.',
   version: '2026-12-07',
 };
 

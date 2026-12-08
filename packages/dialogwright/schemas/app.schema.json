@@ -1491,7 +1491,7 @@
             "help": {
               "type": "string",
               "minLength": 1,
-              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", and \"Reply HELP for help, STOP to opt out\". It must say HELP and STOP (in capitals) and \"rates may apply\"."
+              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", \"Reply HELP for help, STOP to opt out\" and \"Consent is not a condition of purchase.\". It must say HELP and STOP (in capitals), \"rates may apply\" and \"not a condition of purchase\"."
             },
             "version": {
               "type": "string",

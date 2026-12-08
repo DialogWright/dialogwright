@@ -411,7 +411,12 @@ const unansweredQuestionNow = (t: Turn): boolean => unansweredQuestionOffered(t.
 const textConsentNow = (t: Turn): boolean => textConsentOn(t.deps.business) && t.deps.consentStore !== undefined && (t.said ?? '').trim() !== '' && t.unclear === undefined;
 
 /** Whether a call is one of the runtime's records that say nothing and change nothing (unanswered_question, record_text_consent): a round of them alone, with words, is a notes-only round. */
-const isNote = (name: string): boolean => name === UNANSWERED_QUESTION || name === RECORD_TEXT_CONSENT;
+/** A note of a question the business could not answer (unanswered_question): a round of notes beside words is read for whether it only says the line will check. */
+const isNote = (name: string): boolean => name === UNANSWERED_QUESTION;
+/** A record of the caller's answer about texts (record_text_consent): no note, and nothing that acts (fix round 1, 2026-12-07). */
+const isRecord = (name: string): boolean => name === RECORD_TEXT_CONSENT;
+/** A call that does nothing the round's end waits on: a note or a record. */
+const isAside = (name: string): boolean => isNote(name) || isRecord(name);
 
 /** Whether the turn has been stopped from outside: what it has not said is never said, and no model round starts. */
 const cut = (t: Turn): boolean => t.signal?.aborted === true;
@@ -1090,6 +1095,26 @@ function oweConsentLine(t: Turn, sp: Speaker): void {
   if (say === undefined) return;
   delete t.consentSay;
   sp.oweLine(say.text, t.st.channel === 'voice' ? (sent) => void (t.st.consentSaid = { id: say.id, text: sent }) : undefined);
+  keepSaidInRound(t.st, say.text);
+}
+
+/**
+ * The say line kept in the conversation as the line's own words (fix round 1, 2026-12-07): in the round's own message, the
+ * one whose calls the results just added answer, after its words and before its calls, as it was said after them. Kept there, not as a message of its own, so the conversation the model is asked once more still ends on the
+ * results; and never quoted in the result, where the model took it as words to say again.
+ */
+function keepSaidInRound(st: ConverseState, text: string): void {
+  for (let m = st.messages.length - 1; m >= 0; m--) {
+    const msg = st.messages[m]!;
+    if (msg.role !== 'assistant' || !msg.content.some((c) => c.type === 'tool_call' && c.name === RECORD_TEXT_CONSENT)) continue;
+    // Joined to the round's words where it wrote any, so the round's message has one text, as what the caller heard of
+    // the reply rewrites it whole (applyHeard).
+    const at = msg.content.findIndex((c) => c.type === 'tool_call');
+    const before = at > 0 ? msg.content[at - 1] : undefined;
+    if (before?.type === 'text') msg.content[at - 1] = { type: 'text', text: `${before.text} ${text}` };
+    else msg.content.splice(at, 0, { type: 'text', text });
+    return;
+  }
 }
 
 /**
@@ -1529,15 +1554,20 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
     // 2026-11-29; until then, decided 2026-11-27, such a round ended the turn), its last piece owed until that answer. A
     // second such round in a row, or one in the last round, ends the turn as a round with no calls does. With no words
     // beside them, or with any other call, the round goes on as every round with calls does.
-    // A round whose only calls are records of the caller's answer about texts (record_text_consent), or those and notes, is a
-    // notes-only round in every respect (decided 2026-12-07).
     const notesOnly: boolean = r.calls.length > 0 && r.calls.every((c) => isNote(c.name)) && r.text.trim() !== '';
-    // The bar where the model may be asked once more (gaps.askAgainAt); null: never, as on a round with no calls.
+    // A round whose only calls are records of the caller's answer about texts (record_text_consent), or those and notes, with
+    // words or none, is never the reply's end: the records are kept, the say line owed where one was granted, and the model
+    // is always asked once more, with no reading of its words, an empty answer ending the turn on what was said (fix round 1,
+    // 2026-12-07: read as a note's round, a reply ended on the say line with no question, and the caller's request was lost).
+    // Once only, as after notes: a second such round in a row, or one in the last round, ends the turn.
+    const recordsOnly: boolean = r.calls.length > 0 && r.calls.every((c) => isAside(c.name)) && r.calls.some((c) => isRecord(c.name));
+    const asksAgain: boolean = recordsOnly && !once && i < MAX_ROUNDS - 1;
+    // The bar where the model may be asked once more after notes (gaps.askAgainAt); null: never, as on a round with no calls.
     const bar: number | null = notesOnly && !once && i < MAX_ROUNDS - 1 ? askAgainAt(t.deps.business) : null;
-    const asksOnce: boolean = bar !== null;
-    const final = r.calls.length === 0 || (notesOnly && !asksOnce);
-    // The calls that act, a note set aside: a round that ends the call with a note beside it ends on its own words too.
-    const acting = r.calls.filter((c) => !isNote(c.name));
+    const asksOnce: boolean = bar !== null || asksAgain;
+    const final = r.calls.length === 0 || ((notesOnly || recordsOnly) && !asksOnce);
+    // The calls that act, a note or a record set aside: a round that ends the call with one beside it ends on its own words too.
+    const acting = r.calls.filter((c) => !isAside(c.name));
     // A round that only ends the call (nothing waits on a read-back) ends on its own words, where it wrote any: they are the goodbye.
     // Not while a change is kept unsent (or one refused an end_call this turn): that end_call is refused, the call goes on,
     // and the next round's words end the turn. Whether the caller withdrew it is read first, where it is being read.
@@ -1584,7 +1614,7 @@ async function converse(t: Turn, sp: Speaker, silent = false, carried?: string, 
       t.own.push(said);
     }
     if (final) {
-      if (notesOnly) {
+      if (notesOnly || recordsOnly) {
         add(t.st, 'user', (await runCalls(t, r.calls)).results);
         oweConsentLine(t, sp);
       }

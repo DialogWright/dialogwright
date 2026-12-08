@@ -425,8 +425,8 @@ texts:
     purpose: "Texts about your wheel repair request: a request for a photo of the damage, your price, and your drop-off."
     wording: "I agree to receive texts from Example Wheel Works about my wheel repair request, including a request for a photo, my price and my drop-off. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
     confirmation: "Example Wheel Works: you're signed up for texts about your wheel repair request. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
-    help: "Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out."
+    help: "Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase."
     terms: https://dialogwright.com/terms.html
     privacy: https://dialogwright.com/privacy.html
     numbers: us-ca
-    version: "1"
+    version: "2"

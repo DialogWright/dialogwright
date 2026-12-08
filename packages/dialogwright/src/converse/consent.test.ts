@@ -28,11 +28,22 @@ actions:
       day: { type: date, about: The day. }
 `;
 
+describe('the decision model\'s question', () => {
+  it('takes an answer offered unasked as agreement: its no is a refusal or another answer, never that the line did not ask (fix round 1, 2026-12-07)', () => {
+    const q = AGREES_TO_TEXTS.agreesToTexts as { criteria: Record<string, string> };
+    expect(q.criteria.false).not.toMatch(/not asked/i);
+    expect(q.criteria.false).toMatch(/declines texts/);
+  });
+});
+
 describe('consentStatus', () => {
   it('is granted only where the model said yes and the reading is at the bar or above', () => {
     expect(consentStatus('yes', CONSENT_AT)).toBe('granted');
     expect(consentStatus('yes', 0.95)).toBe('granted');
-    expect(consentStatus('yes', 0.69)).toBe('declined');
+    // The bar is 0.6 (fix round 1, 2026-12-07, chosen on 97 labelled readings): clear yeses read 0.66 and 0.69 were declined at 0.7.
+    expect(CONSENT_AT).toBe(0.6);
+    expect(consentStatus('yes', 0.66)).toBe('granted');
+    expect(consentStatus('yes', 0.59)).toBe('declined');
     expect(consentStatus('no', 0.95)).toBe('declined');
     expect(consentStatus('no', 0.1)).toBe('declined');
     expect(consentStatus('yes', null)).toBe('declined');

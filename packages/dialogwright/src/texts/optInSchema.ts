@@ -9,6 +9,7 @@ import { checkAlways, matching, text } from '../define/schema/common';
 const STOP = /\bSTOP\b/;
 const HELP = /\bHELP\b/;
 const RATES = /rates may apply/i;
+const NOT_A_CONDITION = /\bnot a condition of (any )?purchase\b/i;
 
 /** The numbers the page takes: `us-ca`, +1 numbers of the US, its territories and Canada (the default); `any`, every number. */
 export const OPT_IN_NUMBERS = ['us-ca', 'any'] as const;
@@ -50,8 +51,8 @@ const httpsAddress = () => matching(/^https:\/\/[^\s<>"']+$/, 'is not an https a
 /**
  * texts.optIn, in app.yaml (a scripted app) and agent.yaml (an agent app) alike: the opt-in page's words,
  * each the app's own, said word for word. `pnpm check` refuses `wording`, `confirmation` or `help` without
- * STOP or the rates notice, `confirmation` or `help` without HELP, and a confirmation without the business's
- * name.
+ * STOP or the rates notice, `confirmation` or `help` without HELP, `help` without "not a condition of purchase",
+ * and a confirmation without the business's name.
  */
 export const textsOptInSchema = z
   .strictObject({
@@ -61,7 +62,7 @@ export const textsOptInSchema = z
     confirmation: text().describe('The text sent once a consent is kept, word for word. It must name the business and say HELP and STOP (in capitals) and "rates may apply".'),
     terms: httpsAddress().describe('The business\'s terms page, linked under the form.'),
     privacy: httpsAddress().describe('The business\'s privacy page, linked under the form.'),
-    help: text().describe('The disclosures under the box, word for word: how often texts come, "Msg & data rates may apply", and "Reply HELP for help, STOP to opt out". It must say HELP and STOP (in capitals) and "rates may apply".'),
+    help: text().describe('The disclosures under the box, word for word: how often texts come, "Msg & data rates may apply", "Reply HELP for help, STOP to opt out" and "Consent is not a condition of purchase.". It must say HELP and STOP (in capitals), "rates may apply" and "not a condition of purchase".'),
     version: text().max(40, { error: 'is too long: at most 40 characters' }).describe('The page\'s wording version (for example "2026-12-07"), kept in each consent the page takes: change it whenever the wording changes.'),
     numbers: z
       .enum(OPT_IN_NUMBERS)
@@ -79,6 +80,9 @@ export const textsOptInSchema = z
       if (!RATES.test(s)) issue(field, 'does not say "rates may apply", the message and data rates notice', `add "Msg & data rates may apply" to ${field}`);
       if (field !== 'wording' && !HELP.test(s)) issue(field, 'does not say HELP (in capitals), the word a person texts for help', `add "Reply HELP for help" to ${field}`);
     }
+    // The disclosures say consent is not a condition of purchase, as a carrier's 10DLC review asks of an opt-in page (decided 2026-12-07).
+    const help = v.help;
+    if (typeof help === 'string' && help !== '' && !NOT_A_CONDITION.test(help)) issue('help', 'does not say "Consent is not a condition of purchase", the disclosure that no one has to agree to texts to buy', 'add "Consent is not a condition of purchase." to help');
     const confirmation = v.confirmation;
     const business = v.business;
     if (typeof confirmation === 'string' && confirmation !== '' && typeof business === 'string' && business !== '' && !confirmation.toLowerCase().includes(business.toLowerCase())) {
