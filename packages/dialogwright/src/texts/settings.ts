@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { E164 } from '../core/numberLocales';
 import { telnyxPublicKey } from '../server/voice/telnyxSignature';
 
@@ -16,7 +17,7 @@ import { telnyxPublicKey } from '../server/voice/telnyxSignature';
  * phones), default none. And TEXT_CONSENT (decided 2026-12-07): `off` (default: as before), `record` (a STOP or
  * START text that comes in is kept in the consent store, texts not held to it) or `required` (also: a text to
  * a number whose latest consent is not `granted` is refused, status `no-consent`), the store's folder
- * TEXT_CONSENT_DIR, with no default: `record` and `required` refuse to start without it. Each per app.
+ * TEXT_CONSENT_DIR, an absolute path with no default: `record` and `required` refuse to start without it. Each per app.
  */
 export type TextSettings = TwilioTextSettings | TelnyxTextSettings;
 
@@ -65,6 +66,15 @@ export interface TextConsentSettings {
   readonly dir: string | null;
 }
 
+/**
+ * TEXT_CONSENT_DIR as the server, consent:show and consent:verify all read it: an absolute path, or a throw naming
+ * the fix (final review, decided 2026-12-07: a relative one was read from wherever each was started).
+ */
+export function consentDirChecked(dir: string): string {
+  if (!isAbsolute(dir)) throw new Error(`TEXT_CONSENT_DIR ${dir} is not an absolute path: write the folder's whole path (/var/lib/<app>/consent, say), so the server and the consent commands read the same records wherever they are started`);
+  return dir;
+}
+
 /** The consent settings from `env`; throws, naming the setting, on one the server would refuse. */
 export function textConsentSettings(env: Readonly<Record<string, string | undefined>>): TextConsentSettings {
   const raw = (env.TEXT_CONSENT?.trim() ?? '').toLowerCase();
@@ -72,6 +82,7 @@ export function textConsentSettings(env: Readonly<Record<string, string | undefi
   const mode: TextConsentMode = raw === '' ? 'off' : raw;
   const dir = env.TEXT_CONSENT_DIR?.trim() ?? '';
   if (mode !== 'off' && dir === '') throw new Error(`TEXT_CONSENT is ${mode}, but TEXT_CONSENT_DIR is unset: write the folder the consent records are kept in (one per app inside it), and keep it where a restart and a deploy leave it`);
+  if (mode !== 'off') consentDirChecked(dir);
   return { mode, dir: dir === '' ? null : dir };
 }
 

@@ -113,6 +113,14 @@ describe('the settings', () => {
     expect(() => textConsentSettings({ TEXT_CONSENT: 'record' })).toThrow(/TEXT_CONSENT_DIR/);
     expect(() => textConsentSettings({ TEXT_CONSENT: 'yes' })).toThrow(/TEXT_CONSENT is off, record or required/);
   });
+
+  it('refuses a TEXT_CONSENT_DIR that is not an absolute path, naming the fix (final review, 2026-12-07)', () => {
+    for (const dir of ['consent', './consent', '../data/consent', '~/consent']) {
+      expect(() => textConsentSettings({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: dir })).toThrow(/TEXT_CONSENT_DIR .* is not an absolute path: write the folder's whole path/);
+    }
+    // With TEXT_CONSENT off, the folder is not read, so it is not refused.
+    expect(textConsentSettings({ TEXT_CONSENT: 'off', TEXT_CONSENT_DIR: 'consent' }).mode).toBe('off');
+  });
 });
 
 describe('consentKeyword', () => {
@@ -120,5 +128,10 @@ describe('consentKeyword', () => {
     for (const w of ['stop', ' STOP ', 'StopAll', 'unsubscribe', 'cancel', 'END', 'quit']) expect(consentKeyword(w)).toBe('revoked');
     for (const w of ['start', 'Start\n', 'unstop']) expect(consentKeyword(w)).toBe('granted');
     for (const w of ['yes', 'please stop', 'stop it', '', 'stopp']) expect(consentKeyword(w)).toBeNull();
+  });
+
+  it('reads revoke, optout and opt out as STOP words, the space inside opt out however wide (final review, 2026-12-07)', () => {
+    for (const w of ['revoke', 'REVOKE', 'optout', 'OptOut', 'opt out', ' Opt  Out ', 'opt\tout']) expect(consentKeyword(w)).toBe('revoked');
+    for (const w of ['opt in', 'please opt out', 'opt out now', 'revoked', 'opt-out']) expect(consentKeyword(w)).toBeNull();
   });
 });

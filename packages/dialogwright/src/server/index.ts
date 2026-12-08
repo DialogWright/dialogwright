@@ -72,7 +72,7 @@ import { ConsoleAuth } from './console/auth';
 import { logFileSettingOf, RollingLog, teeProcessOutput } from './logFile';
 import { generatesLines } from '../render/config';
 import { textConsentSettings, textSettings } from '../texts/settings';
-import { consentNumber, fileConsentStore, type ConsentStore } from '../texts/consent';
+import { consentNumber, fileConsentStore, type ConsentRecord, type ConsentStore } from '../texts/consent';
 import { consentKeyword } from '../texts/consentKeyword';
 import { twilioTextProvider } from '../texts/twilio';
 import { telnyxTextProvider } from '../texts/telnyx';
@@ -355,13 +355,16 @@ export const PAGE_TEXTS_ID = 'page';
 /**
  * The sender an app's pages are given (AppPageDeps.texts): the app's own (its provider, number, keys and
  * limits), each text recorded in the app's audit once it is sent (`text_sent`, on the `sms` channel, under
- * its key, or PAGE_TEXTS_ID with none).
+ * its key, or PAGE_TEXTS_ID with none). The opt-in page's (`optIn`) is held to the per-number limit and
+ * never uses the app's hour (TEXT_LIMIT_PER_HOUR): the page's own limits bound it.
  */
-function pageTexts(t: TurnTexts, sink: AuditSink): Texts {
+function pageTexts(t: TurnTexts, sink: AuditSink, o: { optIn?: boolean } = {}): Texts {
+  // The opt-in page's confirmations are held to the per-number limit, never the app's hour (TextLimits.forOptInPage).
+  const limits = t.limits === undefined ? null : o.optIn === true ? t.limits.forOptInPage() : t.limits;
   return {
     async send(text) {
       const rows: TextRecord[] = [];
-      const receipt = await recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(r), t.limits ?? null, t.consent).send(text);
+      const receipt = await recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(r), limits, t.consent).send(text);
       for (const r of rows) await sink.append(text.key ?? PAGE_TEXTS_ID, TEXT_CHANNEL, textAuditRow(r));
       return receipt;
     },
@@ -598,6 +601,11 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     let store = consentStores.get(c.dir!);
     if (store === undefined) consentStores.set(c.dir!, (store = fileConsentStore(c.dir!)));
     consentApps.set(a.id, { mode: c.mode, store, held: new Set() });
+  }
+  // The consent store is a folder this server keeps (final review, 2026-12-07): with sessions in a database several
+  // servers share, a STOP kept on one is not seen by another, so the start says so (as pnpm diagnose does; 14.14).
+  if (config.sessionStore?.kind === 'postgres') {
+    for (const [id, c] of consentApps) log(`WARNING: ${tag(id)}texts: TEXT_CONSENT is ${c.mode} and SESSION_STORE is a database several servers share, but the consent store is this server's: a STOP or a consent kept here is not seen by another server; run the app that keeps consent on one server (14.14), or set TEXT_CONSENT=off`);
   }
   // An agent app whose agent.yaml records a caller's answer about texts (texts.consent.record: on) needs the store to keep it in:
   // without one the runtime's record_text_consent is not offered, and the start says so (as pnpm diagnose does).
@@ -983,7 +991,7 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     const sender = textsOf(a.id);
     const audit = auditOf(a.id);
     const made = forApp(a.id, () => optInRoute({
-      appId: a.id, base, optIn, settings: optInSettings(a.env), store, texts: sender === null ? null : pageTexts(sender, audit),
+      appId: a.id, base, optIn, settings: optInSettings(a.env), store, texts: sender === null ? null : pageTexts(sender, audit, { optIn: true }),
       recorded: async (r) => {
         await audit.append(r.id, TEXT_CHANNEL, { type: 'consent', detail: { id: r.id, number: numberRecorded(r.number), status: r.status, source: r.source } });
       },
@@ -1255,6 +1263,8 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
       log(`${webhook} ${m.id}${host ? ` (app ${a.id})` : ''}: sent again by the provider; handed on once already`);
       return;
     }
+    // Marked as it is taken, so a copy that comes while it is handled is handed on once; let go again where its
+    // records fail below, so the carrier's retry is handled, never dropped as seen (final review, 2026-12-07).
     seen.push(m.id);
     if (seen.length > SEEN_TEXTS) seen.shift();
     seenTexts.set(a.id, seen);
@@ -1264,22 +1274,41 @@ export async function startServer(config: ServerConfig, overrides: ServerOverrid
     const t = textsOf(a.id);
     const texts = t !== null ? recordingTexts(t.provider, t.from, t.keys, (r) => rows.push(textAuditRow(r)), t.limits, t.consent) : null;
     log(`${webhook} ${m.id} from ...${lastFour(m.from)}${host ? ` (app ${a.id})` : ''}: ${m.body.length} characters, ${m.media.length} media${mediaDropped > 0 ? `, ${mediaDropped} not at the provider's own URLs dropped` : ''}`);
-    await sink.append(m.id, TEXT_CHANNEL, textAuditRow(receivedRecord(m, { mediaDropped })));
-    // A STOP or START (the whole text, and only those words) is kept as a fact of its own, before the app's
-    // hook sees the text; the carrier answers it itself, so nothing is sent back here.
+    // A STOP or START (the whole text, and only those words) is kept as a fact of its own first, before anything else
+    // that can fail (its audit rows) and before the app's hook sees the text; the carrier answers it itself, so nothing
+    // is sent back here. A retry of a text already kept (its message id the number's latest record's) is not kept twice.
     const asked = consentApps.get(a.id);
     const keyword = asked !== undefined ? consentKeyword(m.body) : null;
     const from = consentNumber(m.from);
+    let kept: ConsentRecord | null = null;
     if (asked !== undefined && keyword !== null && from !== null) {
       try {
-        const r = asked.store.append({ app: a.id, number: from, status: keyword, source: 'keyword', asked: '', answered: m.body, evidence: { message: m.id, provider: m.provider } }, now());
+        let before: ConsentRecord | null = null;
+        try {
+          before = asked.store.latest(a.id, from);
+        } catch {
+          before = null;
+        }
+        kept = before !== null && before.status === keyword && before.evidence.message === m.id
+          ? before
+          : asked.store.append({ app: a.id, number: from, status: keyword, source: 'keyword', asked: '', answered: m.body, evidence: { message: m.id, provider: m.provider } }, now());
         if (keyword === 'granted') asked.held.delete(from);
-        await sink.append(m.id, TEXT_CHANNEL, { type: 'consent', detail: { id: r.id, number: numberRecorded(from), status: r.status, source: r.source } });
       } catch (err) {
         // A STOP not kept must still stop the texts: the number is held in memory (the sender's rule asks it first).
         if (keyword === 'revoked') asked.held.add(from);
         log(`${webhook} ${m.id}${host ? ` (app ${a.id})` : ''}: the consent store could not keep a ${keyword === 'revoked' ? 'STOP' : 'START'} (${err instanceof Error ? err.message : 'error'}): ${keyword === 'revoked' ? `...${from.slice(-4)} is held from texts (with TEXT_CONSENT required) until a START is recorded or the server restarts` : 'the number stays as its record says'}`);
       }
+    }
+    try {
+      await sink.append(m.id, TEXT_CHANNEL, textAuditRow(receivedRecord(m, { mediaDropped })));
+      if (kept !== null && from !== null) await sink.append(m.id, TEXT_CHANNEL, { type: 'consent', detail: { id: kept.id, number: numberRecorded(from), status: kept.status, source: kept.source } });
+    } catch (err) {
+      // The text's records failed: a STOP holds the number whatever the store kept, and the text is let go as not
+      // seen, so the carrier's retry is handled; the hook does not see it until then.
+      if (asked !== undefined && keyword === 'revoked' && from !== null) asked.held.add(from);
+      const at = seen.indexOf(m.id);
+      if (at >= 0) seen.splice(at, 1);
+      throw err;
     }
     try {
       const decide = textDecider(clientOf(a.id), thresholds.JEV_TIMEOUT_MS, m, (row) => rows.push(row), now);

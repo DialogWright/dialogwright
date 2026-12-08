@@ -89,10 +89,10 @@ async function boot(env: Env = {}, o: { converse?: boolean; turnstile?: boolean 
   return { base: `http://127.0.0.1:${running.port}`, dir, provider, logs, verified };
 }
 
-async function signUp(base: string, appId: string, o: { turnstile?: boolean } = {}): Promise<{ status: number; html: string }> {
+async function signUp(base: string, appId: string, o: { turnstile?: boolean; number?: string } = {}): Promise<{ status: number; html: string }> {
   const page = await (await fetch(`${base}/${appId}${OPT_IN_PATH}`)).text();
   const token = /name="token" value="([^"]+)"/.exec(page)?.[1] ?? '';
-  const form = new URLSearchParams({ token, number: '555-555-0177', consent: 'yes', ...(o.turnstile === false ? {} : { 'cf-turnstile-response': 'XXXX.DUMMY.TOKEN' }) });
+  const form = new URLSearchParams({ token, number: o.number ?? '555-555-0177', consent: 'yes', ...(o.turnstile === false ? {} : { 'cf-turnstile-response': 'XXXX.DUMMY.TOKEN' }) });
   const res = await fetch(`${base}/${appId}${OPT_IN_PATH}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base, 'user-agent': 'e2e' }, body: form.toString() });
   return { status: res.status, html: await res.text() };
 }
@@ -117,6 +117,15 @@ describe('the opt-in page on a scripted app (app.yaml texts.optIn)', () => {
     expect(rows.find((x) => x.type === 'consent')).toMatchObject({ callId: kept!.id, channel: 'sms', detail: { id: kept!.id, number: '...0177', status: 'granted', source: 'web' } });
     expect(rows.find((x) => x.type === 'text_sent')).toMatchObject({ channel: 'sms', detail: { number: '...0177', status: 'queued' } });
     expect(JSON.stringify(rows)).not.toContain('5555550177');
+  });
+
+  it('the page\'s confirmations never use the app\'s hour of texts (TEXT_LIMIT_PER_HOUR): each is sent, held to the page\'s own limits (final review, 2026-12-07)', async () => {
+    registerApp(app);
+    const b = await boot({ TEXT_LIMIT_PER_HOUR: '1' });
+    expect((await signUp(b.base, app.id, { number: '555-555-0171' })).status).toBe(200);
+    expect((await signUp(b.base, app.id, { number: '555-555-0172' })).status).toBe(200);
+    expect(b.provider.sent.map((s) => s.to)).toEqual(['+15555550171', '+15555550172']);
+    expect(auditRows(join(b.dir, 'audit')).filter((x) => x.type === 'text_sent').map((x) => x.detail.status)).toEqual(['queued', 'queued']);
   });
 
   it('the page is public and the app\'s console pages stay local', async () => {

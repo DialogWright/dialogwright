@@ -19,8 +19,8 @@ import type { Texts } from './types';
  * field, the page's only state: no cookie) and its Origin (formFromOwnPage, the check every form of the
  * engine's makes); the box ticked and a phone number the app takes (texts.optIn.numbers: US and Canadian by
  * default); Cloudflare Turnstile's token (TEXT_OPTIN_TURNSTILE, on by default), shown on the server's own
- * hostname with this page's action; a number whose latest record is not a STOP; the limits (TEXT_OPTIN_LIMIT_PER_HOUR from one address, TEXT_OPTIN_LIMIT_PER_DAY in
- * all). Then the consent is kept in the app's consent store (TEXT_CONSENT's) and the confirmation is texted
+ * hostname with this page's action; the limits (TEXT_OPTIN_LIMIT_PER_HOUR from one address, TEXT_OPTIN_LIMIT_PER_DAY in
+ * all); a number whose latest record is not a STOP (a refusal for a STOP counted toward the limits, as a sign-up is). Then the consent is kept in the app's consent store (TEXT_CONSENT's) and the confirmation is texted
  * through the app's own sender, in that order, so under TEXT_CONSENT=required the sender finds the consent
  * it holds the text to. A form sent twice is taken once.
  *
@@ -236,18 +236,6 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
         return refuse(403, 'The check that a person is signing up did not pass. Send the form again.', typed);
       }
     }
-    // A number whose latest record is a STOP is signed up again only by its own START, texted from the phone: never by this page.
-    let latest: ConsentRecord | null;
-    try {
-      latest = deps.store!.latest(deps.appId, number);
-    } catch (err) {
-      deps.log(`texts opt-in page: the consent store could not be read for ...${number.slice(-4)} (${err instanceof Error ? err.message : 'error'}): nothing kept, nothing texted`);
-      return refuse(500, 'Your sign-up could not be recorded just now. Try again later.', typed);
-    }
-    if (latest?.status === 'revoked') {
-      deps.log(`texts opt-in page: a sign-up for ...${number.slice(-4)} refused: its latest record is a STOP (${latest.id})`);
-      return refuse(409, `Texts to this phone were stopped. To receive them again, reply START to a text from ${optIn.business}.`, typed);
-    }
     const now = deps.now();
     forget(now);
     const ipHash = createHash('sha256').update(salt).update(address ?? 'unknown').digest('hex');
@@ -258,6 +246,20 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
     if (taken.length >= settings.perDay) {
       deps.log(`texts opt-in page: a sign-up refused: ${settings.perDay} in 24 hours (TEXT_OPTIN_LIMIT_PER_DAY)`);
       return refuse(429, 'This page is taking no more sign-ups today. Try again tomorrow.', typed);
+    }
+    // A number whose latest record is a STOP is signed up again only by its own START, texted from the phone: never by this page.
+    // Asked after the limits, and the refusal counted as a sign-up is, so the page tells no one for free which numbers texted STOP (final review, 2026-12-07).
+    let latest: ConsentRecord | null;
+    try {
+      latest = deps.store!.latest(deps.appId, number);
+    } catch (err) {
+      deps.log(`texts opt-in page: the consent store could not be read for ...${number.slice(-4)} (${err instanceof Error ? err.message : 'error'}): nothing kept, nothing texted`);
+      return refuse(500, 'Your sign-up could not be recorded just now. Try again later.', typed);
+    }
+    if (latest?.status === 'revoked') {
+      taken.push({ at: now, ipHash });
+      deps.log(`texts opt-in page: a sign-up for ...${number.slice(-4)} refused: its latest record is a STOP (${latest.id})`);
+      return refuse(409, `Texts to this phone were stopped. To receive them again, reply START to a text from ${optIn.business}.`, typed);
     }
     let record: ConsentRecord;
     try {

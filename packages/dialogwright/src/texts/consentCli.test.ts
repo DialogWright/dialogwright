@@ -52,6 +52,13 @@ describe('consent commands', () => {
     expect(run('consent:show', ['+15555550177']).code).toBe(2);
   });
 
+  it('refuses a TEXT_CONSENT_DIR that is not an absolute path, as the server does; a folder named on the command line is read from where the command runs (final review, 2026-12-07)', () => {
+    const r = run('consent:verify', [], { TEXT_CONSENT_DIR: 'consent' });
+    expect(r.code).toBe(2);
+    expect(r.out.join('\n')).toMatch(/TEXT_CONSENT_DIR consent is not an absolute path/);
+    expect(run('consent:show', ['+15555550177'], { TEXT_CONSENT_DIR: 'consent' }).code).toBe(2);
+  });
+
   it('consent:show says so for a number with no records and refuses what is not a number', () => {
     const dir = seeded();
     expect(run('consent:show', ['+15555550999', '--dir', dir])).toEqual({ code: 0, out: ['no consent records for +15555550999'] });

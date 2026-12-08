@@ -227,6 +227,34 @@ describe('TEXT_CONSENT', () => {
     }
   });
 
+  it('a STOP whose received row the audit cannot write is still kept, refuses the next text, and the carrier\'s retry is handled, not dropped as seen (final review, 2026-12-07)', async () => {
+    const { dir, env } = consentEnv();
+    const store = fileConsentStore(dir);
+    store.append({ app: 'routed', number: '+15555550177', status: 'granted', source: 'web', asked: 'a', answered: 'b', evidence: {} }, Date.now());
+    const { base, audit } = await start(env);
+    // The audit's folder and day files read-only: the received row's append throws.
+    const lock = (mode: number): void => {
+      for (const f of existsSync(audit) ? readdirSync(audit) : []) chmodSync(join(audit, f), mode === 0o500 ? 0o400 : 0o600);
+      chmodSync(audit, mode);
+    };
+    lock(0o500);
+    try {
+      await post(base, ping(1, 'STOP'));
+      await vi.waitFor(() => expect(store.latest('routed', '+15555550177')?.status).toBe('revoked'));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(received.map((r) => r.m.body)).not.toContain('STOP');
+    } finally {
+      lock(0o700);
+    }
+    await post(base, ping(2, 'ping'));
+    await vi.waitFor(() => expect(sentTo(audit)).toEqual(['no-consent']));
+    // The carrier sends the STOP again: handled this time (recorded, handed on), and kept once.
+    await post(base, ping(1, 'STOP'));
+    await vi.waitFor(() => expect(received.map((r) => r.m.body)).toContain('STOP'));
+    await vi.waitFor(() => expect(auditRows(audit).filter((x) => x.type === 'text_received' && x.callId === ping(1, '').MessageSid)).toHaveLength(1));
+    expect(store.history('routed', '+15555550177').map((r) => r.status)).toEqual(['granted', 'revoked']);
+  });
+
   it('each STOP is a record of its own', async () => {
     const { dir, env } = consentEnv();
     const store = fileConsentStore(dir);

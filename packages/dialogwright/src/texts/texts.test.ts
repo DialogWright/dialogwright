@@ -153,6 +153,21 @@ describe('the sender\'s abuse limits (call 46)', () => {
     expect(fake.sent).toHaveLength(3);
   });
 
+  it('the opt-in page\'s confirmations (forOptInPage) are held to the per-number limit and never use the app\'s hour: a full hour of them refuses no call\'s text (final review, 2026-12-07)', async () => {
+    const limits = new TextLimits({ perNumber: 1, perHour: 2, exempt: [] }, () => 0);
+    const fake = fakeTextProvider();
+    const page = recordingTexts(fake, '+15555550100', new TextKeys(), () => undefined, limits.forOptInPage());
+    const call = recordingTexts(fake, '+15555550100', new TextKeys(), () => undefined, limits);
+    for (const to of ['+15555550171', '+15555550172', '+15555550173']) expect((await page.send({ to, body: 'signed up' })).status).toBe('queued');
+    // The per-number limit holds the page's texts, and counts them for a call's too.
+    expect((await page.send({ to: '+15555550171', body: 'again' })).status).toBe('limited');
+    expect((await call.send({ to: '+15555550172', body: 'x' })).status).toBe('limited');
+    // The hour is the app's own: two of a call's texts go, the third is refused.
+    expect((await call.send({ to: '+15555550177', body: 'x' })).status).toBe('queued');
+    expect((await call.send({ to: '+15555550178', body: 'x' })).status).toBe('queued');
+    expect(await call.send({ to: '+15555550179', body: 'x' })).toMatchObject({ status: 'limited', error: 'limit: 2 texts an hour (TEXT_LIMIT_PER_HOUR)' });
+  });
+
   it('a limited send keeps no key: sent again later with it, it is sent', async () => {
     let now = 0;
     const keys = new TextKeys();

@@ -1174,6 +1174,41 @@ describe('texts in pnpm diagnose', () => {
   });
 });
 
+describe('consent to texts in pnpm diagnose (TEXT_CONSENT, final review 2026-12-07)', () => {
+  it('says nothing with TEXT_CONSENT off', () => {
+    expect(textChecks({ TEXT_CONSENT: 'off' })).toEqual([]);
+  });
+
+  it('fails where the server would refuse to start: TEXT_CONSENT_DIR unset, not absolute, or TEXT_CONSENT unknown, with the settings\' own message', () => {
+    for (const env of [{ TEXT_CONSENT: 'required' }, { TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: 'consent' }, { TEXT_CONSENT: 'yes' }]) {
+      const out = textChecks(env);
+      expect(out).toEqual([{ id: 'texts', status: 'fail', message: expect.stringMatching(/^TEXT_CONSENT.*: the server will not start$/), fix: expect.stringContaining('TEXT_CONSENT') }]);
+    }
+    expect(textChecks({ TEXT_CONSENT: 'required' })[0]!.message).toContain('TEXT_CONSENT_DIR is unset');
+    expect(textChecks({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: 'consent' })[0]!.message).toContain('not an absolute path');
+  });
+
+  it('fails a folder that cannot be written, and is ok with one that can', () => {
+    const dir = tempDir();
+    expect(textChecks({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join(dir, 'consent') })).toEqual([{ id: 'texts', status: 'ok', message: `consent to texts: TEXT_CONSENT required, its records in ${join(dir, 'consent')}` }]);
+    chmodSync(dir, 0o500);
+    try {
+      expect(textChecks({ TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join(dir, 'consent') })).toEqual([{ id: 'texts', status: 'fail', message: `TEXT_CONSENT_DIR ${join(dir, 'consent')} cannot be written: no consent can be kept, and a STOP is held in memory only`, fix: 'make it writable by the user the server runs as, or point TEXT_CONSENT_DIR elsewhere' }]);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+  });
+
+  it('warns that the consent store is one server\'s where SESSION_STORE is a database several servers share', () => {
+    const dir = tempDir();
+    const out = textChecks({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: dir, SESSION_STORE: 'postgres://line:secret@db.example.com/line' });
+    expect(out.map((r) => r.status)).toEqual(['ok', 'warn']);
+    expect(out[1]).toMatchObject({ message: expect.stringContaining('one server'), fix: expect.stringContaining('14.14') });
+    expect(JSON.stringify(out)).not.toContain('secret');
+    expect(textChecks({ TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: dir, SESSION_STORE: `file:${dir}` }).map((r) => r.status)).toEqual(['ok']);
+  });
+});
+
 describe('consentRecordChecks (an agent app\'s record_text_consent, texts.consent.record)', () => {
   const agent = (texts: unknown): string => {
     const dir = tempDir();
@@ -1187,6 +1222,12 @@ describe('consentRecordChecks (an agent app\'s record_text_consent, texts.consen
     const scripted = tempDir();
     writeFileSync(join(scripted, 'app.yaml'), JSON.stringify({ id: 'requests' }));
     expect(consentRecordChecks(scripted, {})).toEqual([]);
+  });
+  it('warns for a scripted app under TEXT_CONSENT=required: its yes on a call is not yet recorded in the store (final review, 2026-12-07)', () => {
+    const scripted = tempDir();
+    writeFileSync(join(scripted, 'app.yaml'), JSON.stringify({ id: 'requests' }));
+    expect(consentRecordChecks(scripted, { TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: '/tmp/consent' })).toEqual([{ id: 'texts', status: 'warn', message: expect.stringContaining('a scripted app\'s yes to texts on a call is not yet recorded in the consent store'), fix: expect.stringContaining('TEXT_CONSENT=record') }]);
+    expect(consentRecordChecks(scripted, { TEXT_CONSENT: 'record', TEXT_CONSENT_DIR: '/tmp/consent' })).toEqual([]);
   });
   it('warns where TEXT_CONSENT is off, as the action is then not offered; ok with a store', () => {
     expect(consentRecordChecks(agent({ consent: { record: 'on' } }), {})).toEqual([{ id: 'texts', status: 'warn', message: expect.stringContaining('record_text_consent is not offered'), fix: 'set TEXT_CONSENT=record (or required) and TEXT_CONSENT_DIR' }]);
@@ -1224,6 +1265,12 @@ describe('optInChecks (the opt-in page, texts.optIn)', () => {
     expect(optInChecks(scripted(), { ...ready, TEXT_CONSENT: 'off' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TEXT_CONSENT is off'), fix: expect.stringContaining('TEXT_CONSENT=record') });
     expect(optInChecks(scripted(), { ...ready, TEXT_FROM: '' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TEXT_FROM is unset') });
     expect(optInChecks(scripted(), { ...ready, TURNSTILE_SECRET_KEY: '' })[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY') });
+  });
+
+  it('where TEXT_CONSENT\'s settings are refused, says so, never that TEXT_CONSENT is off (final review, 2026-12-07)', () => {
+    const out = optInChecks(scripted(), { ...ready, TEXT_CONSENT_DIR: 'consent' });
+    expect(out[0]).toMatchObject({ status: 'fail', message: expect.stringContaining('TEXT_CONSENT\'s settings are refused') });
+    expect(JSON.stringify(out)).not.toContain('TEXT_CONSENT is off');
   });
 
   it('warns of Turnstile off and of an address that is not the business\'s own, and fails a setting it refuses', () => {

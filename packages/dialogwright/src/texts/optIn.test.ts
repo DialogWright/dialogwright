@@ -332,6 +332,22 @@ describe('the opt-in page', () => {
       expect(h.provider.sent).toEqual([]);
     });
 
+    it('a refusal for a STOP comes after the limits and uses one up, so the page cannot be asked which numbers texted STOP for free (final review, 2026-12-07)', async () => {
+      const store = memoryConsentStore();
+      store.append({ app: APP, number: NUMBER, status: 'revoked', source: 'keyword', asked: '', answered: 'STOP', evidence: {} }, Date.UTC(2026, 11, 7, 12));
+      const h = await serve({ store, settings: { turnstile: true, siteKey: 's', secretKey: 'k', perHour: 1, perDay: 50 } });
+      const from = { 'cf-connecting-ip': '203.0.113.7' };
+      expect((await submit(h.base, { headers: from })).status).toBe(409);
+      // The refusal took the address's one sign-up of the hour: the next, for any number, is over the limit.
+      expect((await submit(h.base, { number: '+15555550178', headers: from })).status).toBe(429);
+      // And over the limit, a number that texted STOP is refused for the limit, saying nothing of the STOP.
+      const r = await submit(h.base, { headers: from });
+      expect(r.status).toBe(429);
+      expect(r.html).not.toContain('stopped');
+      expect(h.provider.sent).toEqual([]);
+      expect(h.store.history(APP, '+15555550178')).toEqual([]);
+    });
+
     it('a form token has expired', async () => {
       let now = Date.UTC(2026, 11, 7, 15);
       const h = await serve({ now: () => now });

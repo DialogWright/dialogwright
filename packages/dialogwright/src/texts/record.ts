@@ -24,26 +24,44 @@ export class TextKeys {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
+/** What a sender asks before each text: why it is refused now, or null where it may go (and is counted). */
+export interface TextLimiter {
+  take(to: string): string | null;
+}
+
 /**
  * The sender's abuse limits for one app on one server (the design's call 46): at most `perNumber` texts to
  * one number in the last 24 hours (a number `exempt` lists, the business's own phone, is not held to it)
  * and `perHour` texts in all in the last hour. A send over either is refused before it reaches the
  * provider (TextReceipt `limited`), so a caller who makes the line text a number again and again, or a
- * flood of texts from many, costs at most this. In memory: a server restarted counts again.
+ * flood of texts from many, costs at most this. In memory: a server restarted counts again. The opt-in
+ * page's confirmations (forOptInPage) are held to the per-number limit only, and never use the hour's:
+ * the page has limits of its own (final review, decided 2026-12-07).
  */
-export class TextLimits {
-  private readonly sent: { at: number; to: string }[] = [];
+export class TextLimits implements TextLimiter {
+  private readonly sent: { at: number; to: string; hourly: boolean }[] = [];
   constructor(readonly settings: TextLimitSettings, private readonly now: () => number = () => Date.now()) {}
 
   /** Why a text to `to` is refused now ("3 to ...0177 in 24 hours"), or null where it may go; a text that may go is counted. */
   take(to: string): string | null {
+    return this.taken(to, true);
+  }
+
+  /** The opt-in page's view: a confirmation is held to the per-number limit and counted toward it, never toward the app's hour. */
+  forOptInPage(): TextLimiter {
+    return { take: (to) => this.taken(to, false) };
+  }
+
+  private taken(to: string, hourly: boolean): string | null {
     const at = this.now();
     while (this.sent.length > 0 && this.sent[0]!.at <= at - DAY_MS) this.sent.shift();
-    const hour = this.sent.filter((x) => x.at > at - HOUR_MS).length;
-    if (hour >= this.settings.perHour) return `limit: ${this.settings.perHour} texts an hour (TEXT_LIMIT_PER_HOUR)`;
+    if (hourly) {
+      const hour = this.sent.filter((x) => x.hourly && x.at > at - HOUR_MS).length;
+      if (hour >= this.settings.perHour) return `limit: ${this.settings.perHour} texts an hour (TEXT_LIMIT_PER_HOUR)`;
+    }
     const exempt = this.settings.exempt.some((n) => sameNumber(to, n));
     if (!exempt && this.sent.filter((x) => sameNumber(x.to, to)).length >= this.settings.perNumber) return `limit: ${this.settings.perNumber} texts to one number in 24 hours (TEXT_LIMIT_PER_NUMBER)`;
-    this.sent.push({ at, to });
+    this.sent.push({ at, to, hourly });
     return null;
   }
 }
@@ -107,7 +125,7 @@ function noConsent(rule: ConsentRule | undefined, to: string): string | null {
  * as it is sent, a text with a key it has sent before not sent again (`keys`). A provider that throws is a
  * failed receipt, never a throw into the app's code.
  */
-export function recordingTexts(provider: TextProvider, from: string, keys: TextKeys, record: (r: TextRecord) => void, limits: TextLimits | null = null, consent?: ConsentRule): Texts {
+export function recordingTexts(provider: TextProvider, from: string, keys: TextKeys, record: (r: TextRecord) => void, limits: TextLimiter | null = null, consent?: ConsentRule): Texts {
   return {
     async send(text: OutgoingText): Promise<TextReceipt> {
       const before = text.key !== undefined ? keys.get(text.key) : undefined;

@@ -14,6 +14,8 @@ describe('the package entry', () => {
       'serviceResultEvent', 'speechEvent', 'sayAction', 'endAction', 'transferAction', 'VOICE_RELAY', 'WEB_CHAT',
       'isAnonymous', 'isParty', 'ANONYMOUS',
       'startServer', 'serverMain', 'validateRoutes', 'routeOwns',
+      // the consent store in files (TEXT_CONSENT_DIR), for a record appended by the business's own code: a deletion on request (13.17)
+      'fileConsentStore',
       'regressMain', 'cliMain', 'sweepMain', 'cassetteTrimMain',
       'scripted', 'replayRecords', 'MemoryAuditLog',
       // the building blocks an app's hooks and slot parsers use

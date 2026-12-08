@@ -554,6 +554,33 @@ export function googleCalendarChecks(calendarId: string | undefined, env: Env): 
  * is asked.
  */
 export function textChecks(env: Env): CheckResult[] {
+  return [...textConsentChecks(env), ...textSenderChecks(env)];
+}
+
+/**
+ * Consent to texts (TEXT_CONSENT and TEXT_CONSENT_DIR; final review, decided 2026-12-07): nothing with it off; a
+ * setting the server would refuse, in the settings' own words; a folder that cannot be written; and, with
+ * SESSION_STORE a database several servers share, that the consent store is one server's (14.14). Nothing is written.
+ */
+function textConsentChecks(env: Env): CheckResult[] {
+  let c: ReturnType<typeof textConsentSettings>;
+  try {
+    c = textConsentSettings(env);
+  } catch (e) {
+    return [{ id: 'texts', status: 'fail', message: `${messageOf(e)}: the server will not start`, fix: 'fix TEXT_CONSENT and TEXT_CONSENT_DIR in the settings file, or set TEXT_CONSENT=off to keep no consent records' }];
+  }
+  if (c.mode === 'off') return [];
+  const dir = c.dir!;
+  if (!writable(dir)) return [{ id: 'texts', status: 'fail', message: `TEXT_CONSENT_DIR ${dir} cannot be written: no consent can be kept, and a STOP is held in memory only`, fix: 'make it writable by the user the server runs as, or point TEXT_CONSENT_DIR elsewhere' }];
+  const out: CheckResult[] = [{ id: 'texts', status: 'ok', message: `consent to texts: TEXT_CONSENT ${c.mode}, its records in ${dir}` }];
+  if (/^postgres(ql)?:\/\//i.test(env.SESSION_STORE?.trim() ?? '')) {
+    out.push({ id: 'texts', status: 'warn', message: `TEXT_CONSENT is ${c.mode} and SESSION_STORE is a database several servers share, but the consent store is one server's: a STOP or a consent kept on one server is not seen by another, and two servers on one folder would break its chain`, fix: 'run the app that keeps consent on one server (14.14), or set TEXT_CONSENT=off on a line of several servers' });
+  }
+  return out;
+}
+
+/** The sender's checks (textChecks above). */
+function textSenderChecks(env: Env): CheckResult[] {
   let t: ReturnType<typeof textSettings>;
   try {
     t = textSettings(env);
@@ -607,13 +634,15 @@ function optInOf(appDir: string): { id: string; optIn: unknown } | null {
 /**
  * An agent app whose agent.yaml records a caller's answer about texts (texts.consent.record: on; the runtime's
  * record_text_consent, decided 2026-12-07): with no consent store (TEXT_CONSENT off) it is not offered, so a warning with
- * the fix; with one, ok. Nothing for any other app. From the YAML and the settings alone.
+ * the fix; with one, ok. A scripted app under TEXT_CONSENT=required: a warning (scriptedConsentChecks). From the YAML
+ * and the settings alone.
  */
 export function consentRecordChecks(appDir: string, env: Env): CheckResult[] {
   let record: unknown;
   try {
     const app = parseYaml(readFileSync(join(appDir, APP_FILE), 'utf8')) as { mode?: unknown } | null;
-    if (app?.mode !== 'agent') return [];
+    if (app === null || typeof app !== 'object') return [];
+    if (app.mode !== 'agent') return scriptedConsentChecks(env);
     const agent = parseYaml(readFileSync(join(appDir, AGENT_FILE), 'utf8')) as { texts?: { consent?: { record?: unknown } } } | null;
     record = agent?.texts?.consent?.record;
   } catch {
@@ -629,6 +658,21 @@ export function consentRecordChecks(appDir: string, env: Env): CheckResult[] {
   if (mode === null) return [];
   if (mode === 'off') return [{ id: 'texts', status: 'warn', message: 'agent.yaml\'s texts.consent.record is on, but TEXT_CONSENT is off: record_text_consent is not offered, so no caller\'s answer about texts is recorded', fix: 'set TEXT_CONSENT=record (or required) and TEXT_CONSENT_DIR' }];
   return [{ id: 'texts', status: 'ok', message: `a caller's answer about texts is recorded by record_text_consent in TEXT_CONSENT_DIR (TEXT_CONSENT ${mode})` }];
+}
+
+/**
+ * A scripted app under TEXT_CONSENT=required (final review, decided 2026-12-07): a caller's yes to texts on a call is not
+ * yet recorded in the consent store, so its texts go only to numbers that signed up on the opt-in page or texted START.
+ */
+function scriptedConsentChecks(env: Env): CheckResult[] {
+  let mode: string;
+  try {
+    mode = textConsentSettings(env).mode;
+  } catch {
+    return [];
+  }
+  if (mode !== 'required') return [];
+  return [{ id: 'texts', status: 'warn', message: 'TEXT_CONSENT is required, but a scripted app\'s yes to texts on a call is not yet recorded in the consent store: its texts go only to numbers that signed up on the opt-in page or texted START, and every other is refused (no-consent)', fix: 'use TEXT_CONSENT=record, or keep required only where every number texted signs up on the opt-in page (13.17)' }];
 }
 
 /**
@@ -656,8 +700,10 @@ export function optInChecks(appDir: string, env: Env): CheckResult[] {
     }
   };
   const store = read(() => textConsentSettings(env))?.mode;
-  const closed = optInClosed({ store: store !== undefined && store !== 'off', texts: read(() => textSettings(env)) != null, settings });
   const out: CheckResult[] = [];
+  // TEXT_CONSENT's settings refused (the texts check says why): the server will not start, whatever else the page has.
+  if (store === undefined) return [{ id: 'texts', status: 'fail', message: `${page} takes no sign-up: TEXT_CONSENT's settings are refused, so the server will not start`, fix: 'fix TEXT_CONSENT and TEXT_CONSENT_DIR as the texts check above says' }];
+  const closed = optInClosed({ store: store !== 'off', texts: read(() => textSettings(env)) != null, settings });
   if (closed !== null) out.push({ id: 'texts', status: 'fail', message: `${page} takes no sign-up: ${closed.setting}`, fix: closed.fix });
   else out.push({ id: 'texts', status: 'ok', message: `${page} takes sign-ups: each consent kept in TEXT_CONSENT_DIR, a confirmation texted, ${settings.turnstile ? 'Turnstile on' : 'Turnstile off'}, at most ${settings.perHour} an hour from one address and ${settings.perDay} a day` });
   if (!settings.turnstile) out.push({ id: 'texts', status: 'warn', message: `${page}: TEXT_OPTIN_TURNSTILE=off: a sign-up is taken with no check that a person sent it`, fix: 'set TEXT_OPTIN_TURNSTILE=on (the default) with TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY: off is only for a test or a page with no public address' });

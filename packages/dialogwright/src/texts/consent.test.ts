@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -133,6 +133,30 @@ describe('the consent store', () => {
       expect(latest('shop', '+15555550177')?.status).toBe('granted');
       expect(history('shop', '+15555550177')).toHaveLength(1);
     }
+  });
+
+  it('reads come from a map of the app\'s records, loaded once and kept up to date by each append; the day files are read again only when one changes (final review, 2026-12-07)', () => {
+    const dir = dirOf();
+    const store = fileConsentStore(dir);
+    store.append(draft({ number: '+15555550178' }), T0);
+    store.append(draft(), T0 + 24 * 3600 * 1000);
+    expect(store.latest('shop', '+15555550178')?.id).toBe('shop-20261207-1');
+    // The first day's file rewritten by hand to the same length and time: the map answers, not the file.
+    const first = join(dir, 'shop', '2026-12-07.jsonl');
+    const st = statSync(first);
+    const text = readFileSync(first, 'utf8');
+    writeFileSync(first, text.replace('"granted"', '"revoked"'));
+    utimesSync(first, st.atimeMs / 1000, st.mtimeMs / 1000);
+    expect(statSync(first).size).toBe(st.size);
+    expect(store.latest('shop', '+15555550178')?.status).toBe('granted');
+    // An append is in the map at once, after the records before it.
+    const c = store.append(draft({ status: 'revoked', source: 'keyword', answered: 'STOP' }), T0 + 24 * 3600 * 1000 + 1000);
+    expect(store.latest('shop', '+15555550177')).toEqual(c);
+    expect(store.history('shop', '+15555550177').map((r) => r.id)).toEqual(['shop-20261208-1', 'shop-20261208-2']);
+    // A write by another store is read again: the file it changed, and only that one.
+    fileConsentStore(dir).append(draft({ number: '+15555550178', status: 'declined' }), T0 + 24 * 3600 * 1000 + 2000);
+    expect(store.latest('shop', '+15555550178')?.status).toBe('declined');
+    expect(store.history('shop', '+15555550178').map((r) => r.status)).toEqual(['granted', 'declined']);
   });
 
   it('a refused number or app creates no folder', () => {
