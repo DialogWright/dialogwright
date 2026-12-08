@@ -620,6 +620,22 @@ describe('after hours', () => {
   });
 });
 
+describe('consent to texts, for the number the shop will text (fix round 2, 2026-12-07)', () => {
+  it('tells the model the consent is for the request\'s callback number, recorded again where the caller gives another number to be reached on', async () => {
+    const { app } = wheelshop({ now: () => NOW });
+    const model = fakeConverseModel([...dropped(), [text('Hello.'), done()]]);
+    const c = converseTestCall(app, { model, jev: routingJev(), now: () => new Date(NOW), env: { SHOP_PHONE }, consent: { store: memoryConsentStore(), mode: 'required', exempt: [SHOP_PHONE] } });
+    await c.start();
+    await c.say('I curbed my Civic, can I bring it in Tuesday afternoon?');
+    const system = (model.requests.at(-1) as { system: string }).system;
+    expect(system).toContain('The consent the shop needs is for the number it will text, the request\'s callback number: record the answer for that number, and where the caller gives a different number to be reached on, their answer for that number is needed and recorded too, since a yes for one number covers no other.');
+    // In reply to the very words the answer was given in (fix round 2: a yes offered earlier, recorded on a later turn, was declined).
+    expect(system).toContain('call record_text_consent in your reply to those very words: the line records the words of the turn you are answering, so an answer from an earlier turn cannot be recorded later (where you missed it, ask again)');
+    const tool = (model.requests.at(-1) as { tools: { name: string; description: string }[] }).tools.find((t) => t.name === 'record_text_consent')!;
+    expect(tool.description).toContain('Consent belongs to the number the business will text');
+  });
+});
+
 describe('a caller who asks for a person (transfer_call, decided 2026-11-26)', () => {
   const NIGHT = Date.parse('2026-11-12T03:00:00Z'); // a Wednesday, 10 p.m. at the shop: closed
   const PUT = 'Sure, one moment while we put you through.';

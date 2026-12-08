@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentBusinessProblems } from './business/load';
-import { AGREES_TO_TEXTS, CONSENT_AT, consentAsked, consentDraftOf, consentResult, consentStatus, numberSaidByCaller, RECORD_TEXT_CONSENT, sayLineHeard, textConsentOn, textConsentSpec } from './consent';
+import { AGREES_TO_TEXTS, CONSENT_NUMBER_ABOUT, RECORD_TEXT_CONSENT_ABOUT, CONSENT_AT, consentAsked, consentDraftOf, consentResult, consentStatus, numberSaidByCaller, RECORD_TEXT_CONSENT, sayLineHeard, textConsentOn, textConsentSpec } from './consent';
 import { policyOf } from './policy';
 
 /**
@@ -33,6 +33,15 @@ describe('the decision model\'s question', () => {
     const q = AGREES_TO_TEXTS.agreesToTexts as { criteria: Record<string, string> };
     expect(q.criteria.false).not.toMatch(/not asked/i);
     expect(q.criteria.false).toMatch(/declines texts/);
+  });
+});
+
+describe('the action\'s description', () => {
+  it('says consent belongs to the number that will be texted, so another number the caller gives to be reached on is a record of its own (fix round 2, 2026-12-07)', () => {
+    expect(RECORD_TEXT_CONSENT_ABOUT).toContain('Consent belongs to the number the business will text: record the answer for that number, and where the caller gives another number to be texted or reached on, their answer for it is a record of its own, since an answer for one number covers no other.');
+    expect(CONSENT_NUMBER_ABOUT).toContain('the number the business will text');
+    // Recorded in reply to the words the answer was given in: a yes from an earlier turn, recorded later, reads as no answer.
+    expect(RECORD_TEXT_CONSENT_ABOUT).toContain('an answer from an earlier turn cannot be recorded later, so where you missed it, ask again');
   });
 });
 

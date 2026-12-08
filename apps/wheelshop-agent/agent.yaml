@@ -112,6 +112,11 @@ journeys:
     when: The caller wants a wheel repaired (they describe damage to their wheels, or ask whether it can be fixed), a price, to bring a car in, or someone from the shop to call them.
     for: { account: none }
     # assumption: the owner corrects these (the goal and the limits: what a callback note carries, no callback times, no dealership rates)
+    # The consent is for the callback number (fix round 2, 2026-12-07): on two of 24 simulated calls the line asked about
+    # texts at the number calling, recorded it, and the caller then gave another number for the request, so its photo
+    # text was refused for want of a consent on record. Said so alone, the line then recorded a yes the caller had offered
+    # earlier on a later turn, whose words said nothing of texts, and the record was declined (5 of 26 records): so the
+    # answer is recorded in reply to the very words it was given in.
     # A window the caller chose is settled (decided 2026-11-29). With the window "accepted" here, in send_request's
     # description and in its slot param, the line asked again whether a window worked after the caller had picked one
     # of two offered with their times, often with the number and texting in the same breath (a live call, 2026-11-29:
@@ -130,9 +135,14 @@ journeys:
       drop-off, leave_callback carries it: their name, the number to call back, what it is about and any notes
       for the shop, and nothing else. Never say when someone will call back. Don't discuss dealership accounts
       or their rates. A request already sent on this call is not sent again; a change to it goes in a callback note
-      (or the caller's reply to the shop's price text). When the caller answers whether we may text them, yes or no,
-      call record_text_consent with their answer in that same reply: the shop texts only a number whose answer is on
-      record, so a yes not recorded leaves the caller without the photo request.
+      (or the caller's reply to the shop's price text). When the caller says whether we may text them, yes or no,
+      whether we asked or they offered it, call record_text_consent in your reply to those very words: the line
+      records the words of the turn you are answering, so an answer from an earlier turn cannot be recorded later
+      (where you missed it, ask again), and the shop texts only a number whose answer is on record, so a yes not
+      recorded leaves the caller without the photo request. The consent the shop needs is for the number it will text,
+      the request's callback number: record the answer for that number, and where the caller gives a different number
+      to be reached on, their answer for that number is needed and recorded too, since a yes for one number covers no
+      other.
     facts: # assumption: the owner corrects these
     - Anyone else sends a request with a drop-off window; the shop looks at a photo of the damage and texts or calls back with a price. # assumption: the owner corrects these
     - A request or a callback note needs a number the shop can reach the caller on, given by the caller; without one, the shop has no way to get back to them. # assumption: the owner corrects these

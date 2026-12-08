@@ -26,13 +26,13 @@ export const CONSENT_ANSWER_PARAM = 'answer';
 export const CONSENT_NUMBER_PARAM = 'number';
 
 /** What the action is, for the model: what it is for and when, never words for a reply. */
-export const RECORD_TEXT_CONSENT_ABOUT = 'The line\'s own record of whether the caller agreed to be texted by the business, kept as proof of their answer. Call it in the same reply as soon as the caller has answered whether the business may text them, whether they said yes or no. The line keeps their answer with what they heard asked and their own words, so it records an answer they have just given, never one you assume. It is part of how the line works, so never mention it to the caller.';
+export const RECORD_TEXT_CONSENT_ABOUT = 'The line\'s own record of whether the caller agreed to be texted by the business, kept as proof of their answer. Call it in the same reply as soon as the caller has answered whether the business may text them, whether they said yes or no. The line keeps their answer with what they heard asked and their own words of the turn you are answering, so it records an answer they have just given, never one you assume: an answer from an earlier turn cannot be recorded later, so where you missed it, ask again. Consent belongs to the number the business will text: record the answer for that number, and where the caller gives another number to be texted or reached on, their answer for it is a record of its own, since an answer for one number covers no other. It is part of how the line works, so never mention it to the caller.';
 
 /** What `answer` is, for the model. */
 export const CONSENT_ANSWER_ABOUT = 'What the caller answered about being texted: yes or no.';
 
 /** What `number` is, for the model. */
-export const CONSENT_NUMBER_ABOUT = 'The number the caller was asked about being texted at: "caller" for the number they are calling from, or the number they gave, with its area code.';
+export const CONSENT_NUMBER_ABOUT = 'The number the caller was asked about being texted at, the number the business will text: "caller" for the number they are calling from, or the number they gave, with its area code.';
 
 /**
  * The decision model's question: whether the caller agreed to be texted, read from what the line last said as the caller
