@@ -35,6 +35,16 @@ function runtime() {
 const saved = (state: ConverseState): StoredChat => ({ id: state.callId, schema: CONVERSE_SCHEMA, session: state, resumeHash: 'h', createdAtMs: 0, lastActivityMs: 0, auditTail: [] });
 
 describe('converseChatRuntime: a saved state', () => {
+  it('keeps the caller\'s digits and a say line waiting where in their shape, and drops them where not (record_text_consent)', () => {
+    const base = newConverseState({ appId: 'visits', callId: 'chat-9', channel: 'chat' });
+    const kept = stateOf(JSON.parse(JSON.stringify({ ...base, callerDigits: ['5555550199'], consentSaid: { id: 'visits-20261207-1', text: 'Reply STOP to stop.' } })))!;
+    expect(kept.callerDigits).toEqual(['5555550199']);
+    expect(kept.consentSaid).toEqual({ id: 'visits-20261207-1', text: 'Reply STOP to stop.' });
+    const odd = stateOf({ ...base, callerDigits: ['555 0199'], consentSaid: { id: 7 } })!;
+    expect(odd.callerDigits).toBeUndefined();
+    expect(odd.consentSaid).toBeUndefined();
+  });
+
   it('loads a state saved before the carried note was kept (no note waits), keeps one that was, and drops one that is not text', () => {
     const before = JSON.parse(JSON.stringify(newConverseState({ appId: 'visits', callId: 'chat-3', channel: 'chat' }))) as unknown;
     expect(stateOf(before)).not.toBeNull();

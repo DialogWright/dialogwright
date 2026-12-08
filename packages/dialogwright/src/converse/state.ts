@@ -74,6 +74,17 @@ export interface ConverseState {
    */
   unheardReadBacks?: Record<string, UnheardReadBack>;
   /**
+   * Where agent.yaml records a caller's answer about texts (texts.consent.record: on), the digits of each of the caller's
+   * turns on this call, in order: a number the agent model gives record_text_consent must be among them
+   * (consent.ts numberSaidByCaller). Absent (as in a state saved before it was kept): none.
+   */
+  callerDigits?: string[];
+  /**
+   * On a call, the say line said after a consent record (texts.consent.say): the record's id and the line as sent. The
+   * caller's next turn records whether they heard it (the audit's `consent_said`), and takes it out. Absent: none waits.
+   */
+  consentSaid?: { id: string; text: string };
+  /**
    * How the call ended: the closing line, a handoff to a person (the model failed past limits.failuresPerCall), put
    * through to a person on the caller's request (the runtime's transfer_call), or the caller left. Absent while it goes on.
    */

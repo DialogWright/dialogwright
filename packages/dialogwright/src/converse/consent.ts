@@ -5,15 +5,17 @@ import type { ConsentDraft, ConsentStatus } from '../texts/consent';
 /**
  * The runtime's own record of a caller's answer about texts (decided 2026-12-07; docs/designs/2026-12-07-text-consent.md,
  * "The voice and chat record"): `record_text_consent`, offered to the agent model where agent.yaml's `texts.consent.record`
- * is on and the app has a consent store (TEXT_CONSENT record or required), on every turn with the caller's words, on a
- * call and in a chat. The model calls it when the caller has just answered whether the business may text them, with
+ * is on and the app has a consent store (TEXT_CONSENT record or required), on every turn with the caller's words but an
+ * unclear one, on a call and in a chat. The model calls it when the caller has just answered whether the business may text them, with
  * `answer` (yes or no, as the caller gave it) and `number` (`caller` for the number they are calling from, or one they
- * gave). The record itself is the runtime's, never the model's: `asked` is the line's last reply before the caller's
+ * gave, which must be among the digits of the caller's own words on the call: numberSaidByCaller). The record itself is
+ * the runtime's, never the model's: `asked` is the line's last reply before the caller's
  * words as the caller heard it (consentAsked), `answered` the caller's words of the turn as recognised, and the decision
  * model reads them for whether the caller agreed (AGREES_TO_TEXTS). It is `granted` only where the model's answer is yes
  * and the reading is at CONSENT_AT or above; anything else, a reading that failed or was late included, is `declined`,
  * which counts as no consent. Where agent.yaml gives `texts.consent.say`, it is said word for word after a granted
- * record, in the same reply, and kept in the record. The audit keeps a `consent` row (its id, the number by its last
+ * record, in the same reply, and kept in the record as sent; on a call the caller's next turn records whether it played
+ * (the audit's `consent_said`: sayLineHeard). The audit keeps a `consent` row (its id, the number by its last
  * four), the trace the same; the number is kept whole only in the store.
  */
 
@@ -152,4 +154,38 @@ export interface ConsentTraceRecord {
   number: string;
   /** The store could not keep it. */
   failed?: true;
+}
+
+/**
+ * Whether a number the agent model gave was said by the caller: its digits (E.164's without the +, or a +1 number's ten)
+ * among the digits of one of the caller's turns on this call (ConverseState.callerDigits). A number the caller never said
+ * is not recorded (decided 2026-12-07): the model cannot put a number of its own into the store.
+ */
+export function numberSaidByCaller(e164: string, digitsByTurn: readonly string[]): boolean {
+  const all = e164.replace(/^\+/, '');
+  const forms = all.startsWith('1') && all.length === 11 ? [all, all.slice(1)] : [all];
+  return digitsByTurn.some((d) => forms.some((f) => d.includes(f)));
+}
+
+/** Whether the say line was heard, as the `consent_said` audit row records it: whole, cut, or unknown; and whether that rests on the carrier's report. */
+export interface SayLineHeard {
+  heard: 'whole' | 'cut' | 'unknown';
+  reported: boolean;
+}
+
+const folded = (s: string): string => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether the caller heard the say line said after their consent was recorded, from what the channel said they heard of
+ * that reply on their next turn (turn.ts Heard): none where they spoke before it began (cut); all of it where they did not
+ * cut in (whole); where they cut in, whole only where what they heard holds the line, else cut; unknown with no account
+ * of it at all.
+ */
+export function sayLineHeard(say: string, heard: (HeardOfReply & { cutIn: boolean }) | undefined): SayLineHeard {
+  if (heard === undefined) return { heard: 'unknown', reported: false };
+  const reported = heard.reported === true;
+  if (heard.spokeBefore) return { heard: 'cut', reported };
+  if (!heard.cutIn) return { heard: 'whole', reported };
+  if (heard.text === null) return { heard: 'unknown', reported };
+  return { heard: folded(heard.text).includes(folded(say)) ? 'whole' : 'cut', reported };
 }

@@ -153,6 +153,10 @@ export function stateOf(session: unknown): ConverseState | null {
     }
   }
   if (Object.hasOwn(s, 'unheardReadBacks') && !isUnheardReadBacks(s.unheardReadBacks)) delete s.unheardReadBacks;
+  // The digits of the caller's turns (record_text_consent's numbers): not a list of digit strings, none.
+  if (Object.hasOwn(s, 'callerDigits') && !(Array.isArray(s.callerDigits) && s.callerDigits.every((d) => typeof d === 'string' && /^\d+$/.test(d)))) delete s.callerDigits;
+  // A say line waiting to be checked as heard: not an id and a text, none.
+  if (Object.hasOwn(s, 'consentSaid') && !(typeof s.consentSaid === 'object' && s.consentSaid !== null && typeof s.consentSaid.id === 'string' && typeof s.consentSaid.text === 'string')) delete s.consentSaid;
   // Where the call is among the journeys: one not in its shape loads as none (the turn starts it again, initialJourney).
   if (Object.hasOwn(s, 'journey') && !isJourneyState(s.journey)) delete s.journey;
   // The unclear turns in a row: a count that is not a whole number of turns is none.

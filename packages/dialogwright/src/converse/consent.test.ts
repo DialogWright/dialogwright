@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentBusinessProblems } from './business/load';
-import { AGREES_TO_TEXTS, CONSENT_AT, consentAsked, consentDraftOf, consentResult, consentStatus, RECORD_TEXT_CONSENT, textConsentOn, textConsentSpec } from './consent';
+import { AGREES_TO_TEXTS, CONSENT_AT, consentAsked, consentDraftOf, consentResult, consentStatus, numberSaidByCaller, RECORD_TEXT_CONSENT, sayLineHeard, textConsentOn, textConsentSpec } from './consent';
 import { policyOf } from './policy';
 
 /**
@@ -108,5 +108,28 @@ describe('agent.yaml: texts.consent', () => {
     const r = agentBusinessProblems(BUSINESS.replace('actions:\n', 'actions:\n  record_text_consent:\n    about: Something else.\n    kind: lookup\n    params: {}\n'));
     expect(r.value).toBeUndefined();
     expect(r.problems.map((p) => p.message)).toContain('"record_text_consent" is the runtime\'s own action');
+  });
+});
+
+describe('numberSaidByCaller', () => {
+  it('a +1 number by its ten digits or its eleven, among one turn\'s digits; another number never', () => {
+    expect(numberSaidByCaller('+15555550199', ['5555550199'])).toBe(true);
+    expect(numberSaidByCaller('+15555550199', ['2', '15555550199'])).toBe(true);
+    expect(numberSaidByCaller('+15555550199', ['5555550198'])).toBe(false);
+    expect(numberSaidByCaller('+15555550199', [])).toBe(false);
+    expect(numberSaidByCaller('+445555550199', ['445555550199'])).toBe(true);
+  });
+});
+
+describe('sayLineHeard', () => {
+  const SAY = 'Reply STOP to stop.';
+  it('whole where the caller did not cut in; cut where they spoke before it, or cut in before it all played; unknown with no account', () => {
+    expect(sayLineHeard(SAY, { cutIn: false, text: `Great. ${SAY}`, spokeBefore: false, reported: true })).toEqual({ heard: 'whole', reported: true });
+    expect(sayLineHeard(SAY, { cutIn: false, text: 'Great.', spokeBefore: false })).toEqual({ heard: 'whole', reported: false });
+    expect(sayLineHeard(SAY, { cutIn: true, text: 'Great. Reply STOP', spokeBefore: false, reported: true })).toEqual({ heard: 'cut', reported: true });
+    expect(sayLineHeard(SAY, { cutIn: true, text: `Great.  reply stop to stop.`, spokeBefore: false, reported: true })).toEqual({ heard: 'whole', reported: true });
+    expect(sayLineHeard(SAY, { cutIn: false, text: null, spokeBefore: true })).toEqual({ heard: 'cut', reported: false });
+    expect(sayLineHeard(SAY, { cutIn: true, text: null, spokeBefore: false })).toEqual({ heard: 'unknown', reported: false });
+    expect(sayLineHeard(SAY, undefined)).toEqual({ heard: 'unknown', reported: false });
   });
 });

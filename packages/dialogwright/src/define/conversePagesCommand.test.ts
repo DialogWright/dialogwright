@@ -132,8 +132,13 @@ describe('the pages of an agent app that records an answer about texts (record_t
   it('the card lists it with the runtime\'s own actions, its say line word for word; the matrix and the map have it; off, none of them do', () => {
     const card = conversePolicyCardText(on);
     expect(card).toContain('- `record_text_consent` is the runtime\'s own action (`texts.consent.record`: on)');
-    expect(card).toContain('`number` (a phone: `caller` is the number calling), recorded by its last four');
-    expect(card).toContain(`kept in the record: "${SAY}"`);
+    expect(card).toContain('`number` (a phone: `caller` is the number calling; any other only a number the caller said on the call, else it is refused as invalid and nothing is recorded), recorded by its last four');
+    expect(card).toContain('kept in the record as sent (`said`)');
+    expect(card).toContain('the audit\'s `consent_said`');
+    expect(card).not.toContain('nor on an unclear turn');
+    const journeys = edited((t) => `${t}${LEAVE_NOTE_ACTION}${JOURNEYS_YAML}texts:\n  consent:\n    record: on\n`);
+    expect(conversePolicyCardText(journeys)).toContain('(never on a silence, nor on an unclear turn, whose words the line could not follow)');
+    expect(card).toContain(`(\`said\`): "${SAY}"`);
     expect(conversePolicyMatrixText(on)).toContain('record_text_consent · level 0 · no rules\n  every caller  ALLOW');
     expect(converseAppMapText(on)).toContain('a_record_text_consent');
     expect(conversePolicyCardText(app)).not.toContain('record_text_consent');

@@ -8,10 +8,10 @@ import { localDateIso } from '../core/localDate';
 import type { Texts } from '../texts/types';
 import { scrubberOfValues } from '../audit/recording';
 import { speakableOn } from './speakable';
-import { checkArgs, idempotencyKey } from './actions';
+import { CALLER_TOKEN, checkArgs, idempotencyKey } from './actions';
 import { END_CALL, lineOn, LOOK_UP, RECORD_TEXT_CONSENT, UNANSWERED_QUESTION, TRANSFER_CALL, TRANSFER_LINE, type ActionSpec, type AgentBusiness } from './business/schema';
-import { AGREES_TO_TEXTS, CONSENT_ANSWER_PARAM, CONSENT_NOT_KEPT, CONSENT_NUMBER_PARAM, consentAsked, consentDraftOf, consentResult, consentStatus, textConsentOn, textConsentSpec, type ConsentAsked, type ConsentTraceRecord } from './consent';
-import { consentNumber, type ConsentStore } from '../texts/consent';
+import { AGREES_TO_TEXTS, CONSENT_ANSWER_PARAM, CONSENT_NOT_KEPT, CONSENT_NUMBER_PARAM, consentAsked, consentDraftOf, consentResult, consentStatus, numberSaidByCaller, sayLineHeard, textConsentOn, textConsentSpec, type ConsentAsked, type ConsentTraceRecord } from './consent';
+import { consentNumber, type ConsentRecord, type ConsentStore } from '../texts/consent';
 import { numberRecorded } from '../texts/record';
 import { askAgainAt, GAP_QUESTION_PARAM, gapLookUpText, gapNoteOf, NOTED, ONLY_CHECKING, unansweredQuestionOffered, unansweredQuestionSpec, type GapNoteRecord } from './gaps';
 import { lookUp, lookUpOffered, lookUpSpec, QUESTION_PARAM, type ConverseKnowledge, type LookUpRecord } from './knowledge';
@@ -359,8 +359,8 @@ interface Turn {
   asked?: ConsentAsked;
   /** Each answer about texts recorded this turn (record_text_consent), as the trace records it. */
   textConsents?: ConsentTraceRecord[];
-  /** The say line (texts.consent.say) owed after a granted record, said after the round's own words (oweConsentLine). */
-  consentSay?: string;
+  /** The say line (texts.consent.say) owed after a granted record, with the record's id, said after the round's own words (oweConsentLine). */
+  consentSay?: { id: string; text: string };
 }
 
 /**
@@ -405,9 +405,10 @@ const unansweredQuestionNow = (t: Turn): boolean => unansweredQuestionOffered(t.
 
 /**
  * Whether the turn offers the runtime's record_text_consent (consent.ts): where agent.yaml has it on, the app has a consent
- * store (TEXT_CONSENT), and the turn has the caller's words, which it records (never on a silence; decided 2026-12-07).
+ * store (TEXT_CONSENT), and the turn has the caller's words, which it records (never on a silence; decided 2026-12-07), but
+ * never on an unclear turn, whose words the line could not follow (as unanswered_question; decided 2026-12-07).
  */
-const textConsentNow = (t: Turn): boolean => textConsentOn(t.deps.business) && t.deps.consentStore !== undefined && (t.said ?? '').trim() !== '';
+const textConsentNow = (t: Turn): boolean => textConsentOn(t.deps.business) && t.deps.consentStore !== undefined && (t.said ?? '').trim() !== '' && t.unclear === undefined;
 
 /** Whether a call is one of the runtime's records that say nothing and change nothing (unanswered_question, record_text_consent): a round of them alone, with words, is a notes-only round. */
 const isNote = (name: string): boolean => name === UNANSWERED_QUESTION || name === RECORD_TEXT_CONSENT;
@@ -462,7 +463,7 @@ class Speaker {
    * soon as the answer brings text or a call (not final); said final where the answer is empty (pay). A fixed line owed
    * after the round's words (oweLine: the say line after a consent recorded granted) follows it, in order.
    */
-  private owed: string[] = [];
+  private owed: { text: string; sent?: (piece: string) => void }[] = [];
   constructor(private readonly t: Turn) {}
 
   /**
@@ -552,7 +553,7 @@ class Speaker {
     if (rest.trim() !== '' && owe && !cut(this.t)) {
       // Owed, not yet said (pay): what the round wrote is the line's, its last piece said once the next answer begins.
       // The reply's words are ready, so the bridge is not said for the wait.
-      this.owed.push(rest);
+      this.owed.push({ text: rest });
       saidRest = this.pieceOf(rest);
       clearBridge(this.t);
     } else if (rest.trim() !== '') saidRest = this.say(rest, final);
@@ -567,13 +568,16 @@ class Speaker {
     const owed = this.owed;
     if (owed.length === 0) return;
     this.owed = [];
-    owed.forEach((piece, i) => this.sayNow(piece, final && i === owed.length - 1));
+    owed.forEach((o, i) => {
+      const piece = this.sayNow(o.text, final && i === owed.length - 1);
+      if (piece !== null) o.sent?.(piece);
+    });
   }
 
-  /** A fixed line owed after what is owed already: said by the next pay (before anything else is said), kept in the replies now. */
-  oweLine(text: string): void {
+  /** A fixed line owed after what is owed already: said by the next pay (before anything else is said), kept in the replies now; `sent` told the piece once it goes out. */
+  oweLine(text: string, sent?: (piece: string) => void): void {
     if (cut(this.t)) return;
-    this.owed.push(text);
+    this.owed.push({ text, ...(sent !== undefined ? { sent } : {}) });
     this.t.replies.push(this.pieceOf(text));
   }
 
@@ -1004,22 +1008,32 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
   const spec = textConsentSpec();
   const error = (content: string): void => void results.push({ type: 'tool_result', id: c.id, content, isError: true });
   const store = t.deps.consentStore;
+  // The args as traced before they are checked: `caller` stands for the number calling (as checkArgs resolves it), so the
+  // trace's scrub masks the number, never the word in a reason.
+  const raw = c.args[CONSENT_NUMBER_PARAM];
+  const args = typeof raw === 'string' && raw.trim().toLowerCase() === CALLER_TOKEN ? { ...c.args, [CONSENT_NUMBER_PARAM]: t.st.caller.number ?? '' } : c.args;
   if (store === undefined || !textConsentNow(t)) {
     const why = !textConsentOn(b) || store === undefined
       ? `Not run: "${RECORD_TEXT_CONSENT}" is not available on this line.`
-      : `Not run: "${RECORD_TEXT_CONSENT}" records an answer the caller has just given, and they have said nothing on this turn.`;
+      : (t.said ?? '').trim() === ''
+        ? `Not run: "${RECORD_TEXT_CONSENT}" records an answer the caller has just given, and they have said nothing on this turn.`
+        : `Not run: "${RECORD_TEXT_CONSENT}" is not available now: the line could not follow what the caller said.`;
     await record(t, { type: 'converse_refused', detail: { action: RECORD_TEXT_CONSENT, reason: 'not-offered', ...(t.st.journey !== undefined ? { journey: t.st.journey.active ?? 'root' } : {}) } });
-    traceTool(t, spec, RECORD_TEXT_CONSENT, c.args, 'refused', why);
+    traceTool(t, spec, RECORD_TEXT_CONSENT, args, 'refused', why);
     return error(why);
   }
   const checked = checkArgs(spec, c.args, t.st.seen, t.todayIso, t.st.caller.number);
   if (!checked.ok) {
-    traceTool(t, spec, RECORD_TEXT_CONSENT, c.args, 'invalid', checked.reason);
+    traceTool(t, spec, RECORD_TEXT_CONSENT, args, 'invalid', checked.reason);
     return error(checked.reason);
   }
   const number = consentNumber(checked.params[CONSENT_NUMBER_PARAM] ?? '');
-  if (number === null) {
-    const why = `${CONSENT_NUMBER_PARAM} must be a phone number with its area code, or "caller" for the number the caller is calling from`;
+  // A number the model gives is one the caller said on this call (any of their turns), or the number they call from: never one of the model's own.
+  const fromCaller = String(c.args[CONSENT_NUMBER_PARAM] ?? '').trim().toLowerCase() === CALLER_TOKEN || (number !== null && t.st.caller.number !== undefined && consentNumber(t.st.caller.number) === number);
+  if (number === null || (!fromCaller && !numberSaidByCaller(number, t.st.callerDigits ?? []))) {
+    const why = number === null
+      ? `${CONSENT_NUMBER_PARAM} must be a phone number with its area code, or "caller" for the number the caller is calling from`
+      : `${CONSENT_NUMBER_PARAM} must be "caller" for the number the caller is calling from, or a number the caller has said on this call`;
     traceTool(t, spec, RECORD_TEXT_CONSENT, checked.params, 'invalid', why);
     return error(why);
   }
@@ -1044,15 +1058,9 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
     read: { callId: t.st.callId, turn: t.st.turnIndex, modelAnswer, reading, ...(read.answers === null ? { why: read.why } : {}), ...(said !== undefined ? { said } : {}) },
   });
   const shown = numberRecorded(number);
+  let kept: ConsentRecord;
   try {
-    const kept = store.append(draft, t.deps.now().getTime());
-    const content = consentResult(status, modelAnswer, said);
-    await record(t, { type: 'tool_result', detail: { tool: RECORD_TEXT_CONSENT, ok: true, summary: content } });
-    await record(t, { type: 'consent', detail: { id: kept.id, number: shown, status: kept.status, source: kept.source } });
-    traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'ran');
-    (t.textConsents ??= []).push({ id: kept.id, status, number: shown });
-    if (said !== undefined) t.consentSay = said;
-    results.push({ type: 'tool_result', id: c.id, content });
+    kept = store.append(draft, t.deps.now().getTime());
   } catch {
     // Nothing kept, so the number has no consent on record (the sender's rule then refuses a text to it): the safe side.
     // The store's words are not recorded: they may hold the number whole.
@@ -1060,16 +1068,41 @@ async function runRecordTextConsent(t: Turn, c: Extract<ModelEvent, { type: 'too
     await record(t, { type: 'consent', detail: { id: null, number: shown, status, source: draft.source, failed: true } });
     traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'failed', CONSENT_NOT_KEPT);
     (t.textConsents ??= []).push({ id: null, status, number: shown, failed: true });
-    error(CONSENT_NOT_KEPT);
+    return error(CONSENT_NOT_KEPT);
   }
+  // Kept: what follows (the audit, the trace) failing is the line's own failure, never told to the model as not recorded.
+  const content = consentResult(status, modelAnswer, said);
+  await record(t, { type: 'tool_result', detail: { tool: RECORD_TEXT_CONSENT, ok: true, summary: content } });
+  await record(t, { type: 'consent', detail: { id: kept.id, number: shown, status: kept.status, source: kept.source } });
+  traceTool(t, spec, RECORD_TEXT_CONSENT, call.params, 'ran');
+  (t.textConsents ??= []).push({ id: kept.id, status, number: shown });
+  if (said !== undefined) t.consentSay = { id: kept.id, text: said };
+  results.push({ type: 'tool_result', id: c.id, content });
 }
 
-/** The say line owed after a consent recorded granted (Turn.consentSay), put after what the round said: the next piece said pays it. */
+/**
+ * The say line owed after a consent recorded granted (Turn.consentSay), put after what the round said: the next piece said
+ * pays it. On a call, once it is sent, the state keeps it with its record's id (ConverseState.consentSaid), so the caller's
+ * next turn records whether they heard it.
+ */
 function oweConsentLine(t: Turn, sp: Speaker): void {
   const say = t.consentSay;
   if (say === undefined) return;
   delete t.consentSay;
-  sp.oweLine(say);
+  sp.oweLine(say.text, t.st.channel === 'voice' ? (sent) => void (t.st.consentSaid = { id: say.id, text: sent }) : undefined);
+}
+
+/**
+ * The `consent_said` row for a say line sent on the last turn (ConverseState.consentSaid), from the caller's next turn:
+ * their words, by what the channel said they heard (consent.ts sayLineHeard); a silence, which the line counts only once
+ * its reply has played, whole (by the channel's own account, not the carrier's); the caller leaving, unknown.
+ */
+function consentSaidRow(st: ConverseState, input: Input): AuditDraft | null {
+  const said = st.consentSaid;
+  if (said === undefined || input.kind === 'start') return null;
+  delete st.consentSaid;
+  const h = input.kind === 'text' ? sayLineHeard(said.text, input.heard) : input.kind === 'silence' ? { heard: 'whole' as const, reported: false } : { heard: 'unknown' as const, reported: false };
+  return { type: 'consent_said', detail: { id: said.id, heard: h.heard, reported: h.reported } };
 }
 
 /**
@@ -2348,6 +2381,17 @@ async function turnBody(t: Turn, sp: Speaker, input: Input, now: Date): Promise<
   const { st, deps, out } = t;
   // A read-back not heard kept for an action the business no longer has (a state saved before it changed) is let go.
   for (const action of Object.keys(st.unheardReadBacks ?? {})) if (!Object.hasOwn(deps.business.actions, action)) letGoUnheard(t, action);
+  // The say line sent after a consent record on the last turn: whether the caller heard it, on their words or their leaving
+  // (a silence's, once it is known to stand: below).
+  if (input.kind === 'text' || input.kind === 'left') {
+    const row = consentSaidRow(st, input);
+    if (row !== null) await record(t, row);
+  }
+  // The digits of the caller's words, kept where agent.yaml records answers about texts: a number given for one must be among them.
+  if (input.kind === 'text' && textConsentOn(deps.business)) {
+    const digits = input.text.replace(/\D/g, '');
+    if (digits !== '') st.callerDigits = [...(st.callerDigits ?? []), digits];
+  }
   if (input.kind === 'start') {
     if (hasJourneys(deps.business)) {
       st.journey = initialJourney(deps.business, st.caller);
@@ -2436,6 +2480,10 @@ async function turnBody(t: Turn, sp: Speaker, input: Input, now: Date): Promise<
   if (input.kind === 'silence' && cut(t) && t.replies.length === 0) {
     t.unsaid = true;
     return st;
+  }
+  if (input.kind === 'silence') {
+    const row = consentSaidRow(st, input);
+    if (row !== null) await record(t, row);
   }
   const traced = traceRecordOf(t, input, now);
   out.scrubbed?.(traced.scrubbed);
