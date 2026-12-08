@@ -743,6 +743,12 @@
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991
         },
+        "hedgeAfterMs": {
+          "description": "A backup request: where a reply has begun no answer within this many milliseconds, a second identical request is sent beside it and whichever begins first is said, the other stopped (a request whose first word is an error does not win while the other may still answer). Below half of timeoutMs, the wait after which a request that has not begun is asked again. It costs an extra request only on a slow turn (the stopped one's tokens are not counted). Absent: off, one request at a time.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "maxTokens": {
           "default": 400,
           "description": "The most tokens a reply may use (a model's reasoning counts toward it). A reply cut off at it is a failed turn, never spoken as it was cut.",

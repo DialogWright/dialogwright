@@ -57,4 +57,20 @@ describe('cassetteModel', () => {
     expect(await collect(rec.stream(req('a'), ctl()))).toEqual(turn('ok'));
     expect(await collect(cassetteModel({ path: p, inner: null }).stream(req('a'), ctl()))).toEqual(turn('ok'));
   });
+
+  it('records the one of two side-by-side requests that answered as the request\'s attempt, the one stopped never', async () => {
+    const p = path();
+    const rec = cassetteModel({ path: p, inner: fakeModel([{ events: [], stall: true }, turn('backup'), turn('again')]) });
+    const first = new AbortController();
+    const stalled = rec.stream(req('a'), first.signal)[Symbol.asyncIterator]();
+    const waiting = stalled.next();
+    expect(await collect(rec.stream(req('a'), ctl()))).toEqual(turn('backup'));
+    first.abort();
+    expect((await waiting).done).toBe(true);
+    // Asked again in the same run: the model, as the next attempt.
+    expect(await collect(rec.stream(req('a'), ctl()))).toEqual(turn('again'));
+    const replay = cassetteModel({ path: p, inner: null });
+    expect(await collect(replay.stream(req('a'), ctl()))).toEqual(turn('backup'));
+    expect(await collect(replay.stream(req('a'), ctl()))).toEqual(turn('again'));
+  });
 });

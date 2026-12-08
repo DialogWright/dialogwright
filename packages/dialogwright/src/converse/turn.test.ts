@@ -10,7 +10,7 @@ import { CHECK_NOTE_MARK, CORRECTION_DECLINE, CORRECTION_GOAL } from './claims';
 import { ACCOUNT_JOURNEYS_YAML, JOURNEYS_YAML } from '../testing/converse/journeys';
 import type { AgentBusiness } from './business/schema';
 import { CALLER, NO_LOOKUPS, confirmedFields, policyOf } from './policy';
-import { fakeModel } from './model/fake';
+import { fakeModel, type FakeTurn } from './model/fake';
 import type { ConverseModel, ModelEvent } from './model/types';
 import { systemPrompt, toolsOf } from './prompt';
 import { fakeCalendar } from './sources/calendar';
@@ -161,7 +161,7 @@ interface Harness {
   run(s: ConverseState, input: Input): Promise<ConverseState>;
 }
 
-function harness(turns: ModelEvent[][], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead']; consentStore?: ConsentStore } = {}): Harness {
+function harness(turns: FakeTurn[], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead']; consentStore?: ConsentStore } = {}): Harness {
   const b = business(o.edit);
   const model = (o.model ?? fakeModel(turns)) as Harness['model'];
   const calendar = fakeCalendar({ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], windows: [{ name: 'morning', label: 'by noon', capacity: 1 }, { name: 'afternoon', label: 'by five', capacity: 1 }], now: () => o.now ?? NOW, timeZone: businessZone(b) });
@@ -1771,6 +1771,157 @@ async function asked(h: Harness): Promise<ConverseState> {
   const s = await h.run(fresh(), { kind: 'start' });
   return h.run(s, { kind: 'text', text: 'Are you open Saturday?' });
 }
+
+describe('converseTurn: a backup request (model.hedgeAfterMs)', () => {
+  /** The model's time 1000 ms (a request not begun by 500 ms is asked again), with a backup after `hedge` ms where given. */
+  const timed = (hedge?: number) => (t: string): string =>
+    t.replace('  default: anthropic:claude-haiku-5-5', `  default: anthropic:claude-haiku-5-5\n  timeoutMs: 1000${hedge !== undefined ? `\n  hedgeAfterMs: ${hedge}` : ''}`);
+  const stall = { events: [], stall: true as const };
+  const hello = [text('Hello there.'), done()];
+
+  it('off, a request that has not begun is asked again only after half the model\'s time, as before: no backup', async () => {
+    const model = fakeModel([stall, hello]);
+    const h = harness([], { model, edit: timed() });
+    const started = Date.now();
+    const s = await h.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(490);
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(s.failures).toBe(0);
+    expect(model.signals.map((x) => x.aborted)).toEqual([true, false]);
+    const requests = h.traces[0]!.model.requests!;
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ firstMs: null, error: expect.stringMatching(/^timeout: no answer began within 500 ms/) });
+    for (const r of requests) for (const key of ['hedged', 'backup', 'lost']) expect(r).not.toHaveProperty(key);
+    expect(h.traces[0]!.model.retried).toBe(true);
+  });
+
+  it('a request that has not begun by hedgeAfterMs gets a backup; the backup\'s words are said, the first stopped, both in the trace', async () => {
+    const model = fakeModel([stall, { events: hello, afterMs: 50 }]);
+    const h = harness([], { model, edit: timed(100) });
+    const started = Date.now();
+    const s = await h.run(fresh(), { kind: 'text', text: 'hi' });
+    // Long before the first request would have been asked again (500 ms).
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(145);
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(s.failures).toBe(0);
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]).toEqual(model.requests[0]);
+    expect(model.signals.map((x) => x.aborted)).toEqual([true, false]);
+    const m = h.traces[0]!.model;
+    expect(m.retried).toBeUndefined();
+    expect(m.error).toBeUndefined();
+    const [first, backup] = m.requests!;
+    expect(first).toMatchObject({ firstMs: null, hedged: true, lost: true });
+    expect(first).not.toHaveProperty('error');
+    expect(first).not.toHaveProperty('backup');
+    expect(backup).toMatchObject({ hedged: true, backup: { afterMs: expect.any(Number) } });
+    expect(backup!.backup!.afterMs).toBeGreaterThanOrEqual(95);
+    expect(backup!.firstMs).not.toBeNull();
+    expect(backup).not.toHaveProperty('lost');
+    // The winner's usage alone: the stopped request's is unknown.
+    expect(m.usage).toEqual({ inputTokens: 100, outputTokens: 10 });
+    // The pair side by side counts its time once.
+    expect(m.ms).toBeLessThan(first!.ms + backup!.ms - 25);
+  });
+
+  it('a request that begins before hedgeAfterMs is asked alone', async () => {
+    const model = fakeModel([{ events: hello, afterMs: 20 }, [text('Never asked.'), done()]]);
+    const h = harness([], { model, edit: timed(100) });
+    await h.run(fresh(), { kind: 'text', text: 'hi' });
+    // Past hedgeAfterMs, the first is still answering: no backup.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(model.requests).toHaveLength(1);
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(h.traces[0]!.model.requests).toHaveLength(1);
+    expect(h.traces[0]!.model.requests![0]).not.toHaveProperty('hedged');
+  });
+
+  it('the first request beginning after its backup was sent, but before it, is the answer, and the backup is stopped', async () => {
+    const model = fakeModel([{ events: hello, afterMs: 150 }, { events: [text('The backup\'s words.'), done()], afterMs: 200 }]);
+    const h = harness([], { model, edit: timed(100) });
+    const s = await h.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(s.failures).toBe(0);
+    expect(model.signals.map((x) => x.aborted)).toEqual([false, true]);
+    const [first, backup] = h.traces[0]!.model.requests!;
+    expect(first).toMatchObject({ hedged: true });
+    expect(first!.firstMs).toBeGreaterThanOrEqual(140);
+    expect(first).not.toHaveProperty('lost');
+    expect(backup).toMatchObject({ hedged: true, lost: true, firstMs: null, backup: { afterMs: expect.any(Number) } });
+  });
+
+  it('where both stall, the request is asked again at half the model\'s time, as before, with a backup of its own; and where every one stalls, the recovery line', async () => {
+    const model = fakeModel([stall, stall, hello]);
+    const h = harness([], { model, edit: timed(100) });
+    const s = await h.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(s.failures).toBe(0);
+    expect(model.signals.map((x) => x.aborted)).toEqual([true, true, false]);
+    const m = h.traces[0]!.model;
+    expect(m.retried).toBe(true);
+    expect(m.requests!.map((r) => r.error ?? null)).toEqual([expect.stringMatching(/^timeout: no answer began within 500 ms/), expect.stringMatching(/^timeout: no answer began within 500 ms/), null]);
+    // The answer to the asking again began at once: no backup of it.
+    expect(m.requests![2]).not.toHaveProperty('hedged');
+
+    const silent = fakeModel([stall, stall, stall, stall, hello]);
+    const all = harness([], { model: silent, edit: timed(100) });
+    const started = Date.now();
+    const lost = await all.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(all.said).toEqual([['Sorry, could you say that again?', true]]);
+    expect(lost.failures).toBe(1);
+    expect(silent.requests).toHaveLength(4);
+    expect(silent.signals.every((x) => x.aborted)).toBe(true);
+    expect(all.traces[0]!.model.requests!.map((r) => [r.hedged ?? false, r.backup !== undefined])).toEqual([[true, false], [true, true], [true, false], [true, true]]);
+  });
+
+  it('a request whose first event is an error does not win while the other may still begin', async () => {
+    const failing: ModelEvent = { type: 'error', kind: 'http', detail: 'HTTP 500' };
+    // The first fails after its backup was sent: the backup is the answer.
+    const model = fakeModel([{ events: [failing], afterMs: 150 }, { events: hello, afterMs: 100 }]);
+    const h = harness([], { model, edit: timed(100) });
+    const s = await h.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(h.said).toEqual([['Hello there.', true]]);
+    expect(s.failures).toBe(0);
+    const m = h.traces[0]!.model;
+    expect(m.error).toBeUndefined();
+    expect(m.retried).toBeUndefined();
+    expect(m.requests!.map((r) => [r.error ?? null, r.lost ?? false])).toEqual([['http: HTTP 500', false], [null, false]]);
+
+    // The backup refused for the rate limit at once: the first, beginning after, is the answer.
+    const limited = fakeModel([{ events: hello, afterMs: 250 }, [rateLimited()]]);
+    const h2 = harness([], { model: limited, edit: timed(100) });
+    const s2 = await h2.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(h2.said).toEqual([['Hello there.', true]]);
+    expect(s2.failures).toBe(0);
+    expect(limited.requests).toHaveLength(2);
+    expect(h2.traces[0]!.model.requests!.map((r) => r.error ?? null)).toEqual([null, 'rate_limited: HTTP 429']);
+    expect(h2.traces[0]!.model.rateLimited).toBeUndefined();
+
+    // Both fail: the round fails with the last failure, as a request alone does, and is asked again as before.
+    const both = fakeModel([{ events: [failing], afterMs: 150 }, { events: [timeout], afterMs: 100 }, hello]);
+    const h3 = harness([], { model: both, edit: timed(100) });
+    const s3 = await h3.run(fresh(), { kind: 'text', text: 'hi' });
+    expect(h3.said).toEqual([['Hello there.', true]]);
+    expect(s3.failures).toBe(0);
+    expect(h3.traces[0]!.model).toMatchObject({ retried: true, error: 'timeout: no answer in time' });
+  });
+
+  it('a turn stopped from outside while both are waiting stops both, with no failure', async () => {
+    const ac = new AbortController();
+    const model = fakeModel([stall, stall]);
+    const h = harness([], { model, edit: (t) => `${timed(100)(t)}checks:\n  claims: { mode: off }\n` });
+    setTimeout(() => ac.abort(), 200);
+    const s = await converseTurn(fresh(), { kind: 'text', text: 'hi' }, h.deps, h.out, ac.signal);
+    expect(model.requests).toHaveLength(2);
+    expect(model.signals.every((x) => x.aborted)).toBe(true);
+    expect(s.failures).toBe(0);
+    expect(h.said).toEqual([]);
+    expect(h.traces[0]!.interrupted).toBe(true);
+    expect(h.traces[0]!.model.requests!.map((r) => r.error)).toEqual(['interrupted: the turn was stopped from outside', 'interrupted: the turn was stopped from outside']);
+  });
+});
 
 describe('converseTurn: the check after speaking', () => {
   const replyThenCorrection: ModelEvent[][] = [[text(SLIP), done()], [text(CORRECTION), done()]];

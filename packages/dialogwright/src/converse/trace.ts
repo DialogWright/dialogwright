@@ -35,6 +35,22 @@ export interface ModelRequestTime {
    * `round`): not in `ms`, but within the same round's time as it (the model's `timeoutMs` bounds the two).
    */
   waitedMs?: number;
+  /**
+   * The request was one of two asked side by side (agent.yaml model.hedgeAfterMs, turn.ts `streamOnce`): the first had
+   * begun no answer within hedgeAfterMs, so a backup was sent with the same request, and whichever began first was said.
+   * Absent on a request asked alone (and on every request of a trace written before 2026-12-08).
+   */
+  hedged?: true;
+  /**
+   * The request was the backup of a hedged pair, sent `afterMs` after the first began (hedgeAfterMs, or a little more where
+   * the event loop was busy); its `firstMs` and `ms` are from its own start.
+   */
+  backup?: { afterMs: number };
+  /**
+   * The other request of a hedged pair began first, and this one was stopped then (its `firstMs` null). Its tokens are
+   * unknown, never counted in the turn's usage or cost: a provider may bill the part of it it ran.
+   */
+  lost?: true;
 }
 
 export interface ConverseTraceRecord {

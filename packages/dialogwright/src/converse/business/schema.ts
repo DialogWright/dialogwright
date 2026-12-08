@@ -201,6 +201,9 @@ const question = z.strictObject({ q: text().describe('A question callers ask, in
 export const ACCOUNT_FACTS = ['recognised', 'none'] as const;
 export type AccountFact = (typeof ACCOUNT_FACTS)[number];
 /** Routing's defaults: the bar a switch to another journey must reach, the stricter bar a start from the root must reach, and how long the decision model may take. */
+/** agent.yaml model.timeoutMs's default. */
+const MODEL_TIMEOUT_MS = 6000;
+
 export const ROUTING_DEFAULTS = { switchAt: 0.6, startAt: 0.7, timeoutMs: 400 } as const;
 
 const journey = z
@@ -434,6 +437,9 @@ function crossChecks(value: unknown, ctx: z.core.$RefinementCtx): void {
   const startAt = typeof routing.startAt === 'number' ? routing.startAt : ROUTING_DEFAULTS.startAt;
   if (isMap(root.journeys) && startAt < switchAt) issue(ctx, ['routing', 'startAt'], `startAt (${startAt}) is below switchAt (${switchAt})`, 'a start from the root is the stricter bar: raise startAt, or lower switchAt');
 
+  const timeoutMs = typeof model?.timeoutMs === 'number' ? model.timeoutMs : MODEL_TIMEOUT_MS;
+  if (typeof model?.hedgeAfterMs === 'number' && model.hedgeAfterMs >= timeoutMs / 2) issue(ctx, ['model', 'hedgeAfterMs'], `hedgeAfterMs (${model.hedgeAfterMs}) is not below half of timeoutMs (${timeoutMs})`, `a request that has not begun by ${timeoutMs / 2} ms is asked again anyway: lower hedgeAfterMs, or delete it`);
+
   if (isMap(root.root) && Array.isArray(root.root.actions)) {
     root.root.actions.forEach((n, i) => {
       if (typeof n !== 'string') return;
@@ -550,7 +556,8 @@ export const agentBusinessSchema = z
     model: z
       .strictObject({
         default: text().describe('The model, as <provider>:<model> (anthropic, inception, openrouter or meta). Claude models go through anthropic only. An OpenRouter model may name the hosts it is asked on after @ (openrouter:openai/gpt-oss-120b@groq), with no fallback to others; OpenRouter is always asked for hosts that collect no data.'),
-        timeoutMs: z.number().int().positive().default(6000).describe('How long a model reply may take before the turn falls back.'),
+        timeoutMs: z.number().int().positive().default(MODEL_TIMEOUT_MS).describe('How long a model reply may take before the turn falls back.'),
+        hedgeAfterMs: z.number().int().positive().optional().describe('A backup request: where a reply has begun no answer within this many milliseconds, a second identical request is sent beside it and whichever begins first is said, the other stopped (a request whose first word is an error does not win while the other may still answer). Below half of timeoutMs, the wait after which a request that has not begun is asked again. It costs an extra request only on a slow turn (the stopped one\'s tokens are not counted). Absent: off, one request at a time.'),
         maxTokens: z.number().int().positive().default(400).describe('The most tokens a reply may use (a model\'s reasoning counts toward it). A reply cut off at it is a failed turn, never spoken as it was cut.'),
         effort: z.enum(MODEL_EFFORTS).optional().describe('How hard the model reasons: minimal, low, medium or high, sent in each provider\'s own form (Inception\'s reasoning_effort, where minimal is its instant; Meta\'s reasoning_effort; OpenRouter\'s reasoning.effort; Anthropic\'s output_config.effort, where minimal is low). Default: the provider\'s own.'),
       })

@@ -172,6 +172,16 @@ describe('summarize: the tails, the timeouts and the cooperative calls', () => {
     expect(s.wouldTimeout['4000']).toBe(0);
   });
 
+  it('counts a hedged pair\'s backup from its first\'s start, and never the one of the two stopped because the other began first', () => {
+    // The first stalled until the backup, sent at 1000 ms, began at 400 ms of its own: 1400 ms from the round's start.
+    const hedged = { requests: [{ firstMs: null, ms: 1400, hedged: true as const, lost: true as const }, { firstMs: 400, ms: 1500, hedged: true as const, backup: { afterMs: 1000 } }] };
+    // Its first event at 1400 is past 2400 / 2; its end at 2500 within 3000, but past 2400.
+    expect(turnWouldTimeOut(hedged, 2400)).toBe(true);
+    expect(turnWouldTimeOut(hedged, 3000)).toBe(false);
+    // Alone, the backup's own times are within 2400; the stopped first, never counted, would be past its half.
+    expect(turnWouldTimeOut({ requests: [hedged.requests[0]!] }, 2400)).toBe(false);
+  });
+
   it('takes the timeout rate as the turns that timed out on the run, or would have at the line\'s own timeout', () => {
     const s = summarize([
       timed([

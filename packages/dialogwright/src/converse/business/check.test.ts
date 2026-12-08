@@ -113,6 +113,18 @@ describe('journeys', () => {
     expect(problemsOf(base + 'routing:\n  switchAt: 0.9\n')).toEqual([]);
   });
 
+  it('a backup request (model.hedgeAfterMs) not below half of model.timeoutMs is refused; below it, or absent, is not', () => {
+    const model = '  default: anthropic:claude-haiku-5-5\n';
+    expect(base).toContain(model);
+    const p = only(base.replace(model, `${model}  hedgeAfterMs: 3000\n`));
+    expect(p.path).toBe('model.hedgeAfterMs');
+    expect(p.fix).toMatch(/lower hedgeAfterMs/);
+    expect(only(base.replace(model, `${model}  timeoutMs: 1000\n  hedgeAfterMs: 500\n`)).path).toBe('model.hedgeAfterMs');
+    expect(problemsOf(base.replace(model, `${model}  hedgeAfterMs: 1000\n`))).toEqual([]);
+    expect(agentBusinessProblems(base.replace(model, `${model}  hedgeAfterMs: 1000\n`)).value!.model.hedgeAfterMs).toBe(1000);
+    expect(agentBusinessProblems(base).value!.model).not.toHaveProperty('hedgeAfterMs');
+  });
+
   it('a journey greeting needs a start', () => {
     const t = base + LEAVE_NOTE_ACTION + ACCOUNT_JOURNEYS_YAML;
     expect(problemsOf(changed('    start: { account: recognised }\n', '    start: { account: recognised }\n    greeting: { en: "Welcome back." }\n', t))).toEqual([]);

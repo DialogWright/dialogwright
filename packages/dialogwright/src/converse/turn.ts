@@ -1184,6 +1184,29 @@ async function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OU
   }
 }
 
+/** streamOnce's word that a round's request has begun no answer by agent.yaml model.hedgeAfterMs: its backup is sent. */
+const HEDGE = Symbol('hedge');
+
+/**
+ * One request of streamOnce: the first, or the backup sent beside it (agent.yaml model.hedgeAfterMs). `first` is its first
+ * event settled, never rejected: what the two race on. `ms` is set once it ends (null while it runs).
+ */
+interface Asked {
+  controller: AbortController;
+  iter: AsyncIterator<ModelEvent>;
+  started: number;
+  /** For a backup, how long after the first it was sent. */
+  backupAfterMs?: number;
+  first: Promise<FirstEvent>;
+  firstMs: number | null;
+  ms: number | null;
+  error?: string;
+  lost?: true;
+}
+type FirstEvent = { a: Asked; r: IteratorResult<ModelEvent> } | { a: Asked; thrown: unknown };
+
+const threw = (e: unknown): string => `invalid: the stream threw (${e instanceof Error ? e.name : 'error'})`;
+
 /**
  * One request to the model, streamed: its text to the speaker until its first call (text after a call is
  * written without the call's result, and is dropped), its calls collected. It fails on an error event, a
@@ -1192,43 +1215,114 @@ async function within<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OU
  * `firstWaitMs` at first and the model's time after, or `stop` aborted (the route changed the journey, or the
  * turn was stopped from outside: the request is aborted at once). The request's own signal is aborted with the
  * turn's (Turn.signal) the moment it is.
+ *
+ * Hedged (agent.yaml model.hedgeAfterMs, decided 2026-12-08: docs/designs/2026-12-08-hedged-replies.md): where the
+ * request has begun no answer by hedgeAfterMs, and that is before `firstWaitMs` has run out and nothing of the round has
+ * been said, a backup is sent with the same request, and the first of the two to begin is the answer: only its events
+ * reach the speaker, and the other is aborted then (`lost`). A request whose first event is an error (or whose stream
+ * throws) does not win while the other may still begin; where both fail, the last failure is the request's, as one
+ * request's is. `firstWaitMs` is the two's together, from the first's start. Each is kept in the trace's requests.
  */
 async function streamOnce(t: Turn, sp: Speaker, req: ModelRequest, firstWaitMs: number, deadline: number, emptyOk: boolean, waitedMs = 0, stop?: AbortSignal): Promise<Round> {
-  const controller = new AbortController();
   const outer = t.signal;
-  const abortWithTurn = (): void => controller.abort();
-  if (outer?.aborted === true) controller.abort();
-  else outer?.addEventListener('abort', abortWithTurn, { once: true });
   const stopped = stop === undefined ? null : stoppedBy(stop);
   const started = Date.now();
-  const iter = t.deps.model.stream(req, controller.signal)[Symbol.asyncIterator]();
-  const calls: Extract<ModelEvent, { type: 'tool_call' }>[] = [];
-  let text = '';
-  let first = true;
-  let firstMs: number | null = null;
-  let failed: string | undefined;
+  const asked: Asked[] = [];
+  const abortWithTurn = (): void => asked.forEach((a) => a.controller.abort());
+  outer?.addEventListener('abort', abortWithTurn, { once: true });
+  const ask = (backup: boolean): void => {
+    const controller = new AbortController();
+    if (outer?.aborted === true) controller.abort();
+    const now = Date.now();
+    const iter = t.deps.model.stream(req, controller.signal)[Symbol.asyncIterator]();
+    const a = { controller, iter, started: now, ...(backup ? { backupAfterMs: now - started } : {}), firstMs: null, ms: null } as Omit<Asked, 'first'> as Asked;
+    let next: Promise<IteratorResult<ModelEvent>>;
+    try {
+      next = iter.next();
+    } catch (e) {
+      next = Promise.reject(e);
+    }
+    a.first = next.then((r) => ({ a, r }), (thrown: unknown) => ({ a, thrown }));
+    asked.push(a);
+  };
+  /** A request ends: timed, and where it was stopped (failed or lost), aborted and its iterator returned. */
+  const end = (a: Asked, error?: string): void => {
+    if (a.ms !== null) return;
+    a.ms = Date.now() - a.started;
+    if (error !== undefined) a.error = error;
+    a.controller.abort();
+    void Promise.resolve(a.iter.return?.()).catch(() => undefined);
+  };
   const fail = (error: string, stalled = false, rateLimited?: { retryAfterMs?: number }): Round => {
-    failed = error;
-    controller.abort();
-    void Promise.resolve(iter.return?.()).catch(() => undefined);
+    for (const a of asked) end(a, error);
     return { ok: false, error, spoke: sp.spoke, stalled, ...(rateLimited !== undefined ? { rateLimited } : {}) };
   };
+  ask(false);
   try {
-    for (;;) {
-      // The first event within firstWaitMs, and every event before the attempt's deadline: a model that
-      // trickles its answer is bounded as one that never starts.
-      const wait = Math.min(first ? firstWaitMs : Infinity, deadline - Date.now());
-      let next: IteratorResult<ModelEvent> | typeof TIMED_OUT | typeof STOPPED;
+    // The first event within firstWaitMs, of the request or of its backup.
+    const firstBy = Math.min(started + firstWaitMs, deadline);
+    const hedgeAfterMs = t.deps.business.model.hedgeAfterMs;
+    let hedgeAt = hedgeAfterMs !== undefined && !sp.spoke && started + hedgeAfterMs < firstBy ? started + hedgeAfterMs : null;
+    let begun: FirstEvent | undefined;
+    while (begun === undefined) {
+      const racing = asked.filter((a) => a.ms === null);
+      const hedging = hedgeAt !== null;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timed = new Promise<typeof TIMED_OUT | typeof HEDGE>((resolve) => (timer = setTimeout(() => resolve(hedging ? HEDGE : TIMED_OUT), Math.max(0, (hedgeAt ?? firstBy) - Date.now()))));
+      let got: FirstEvent | typeof TIMED_OUT | typeof HEDGE | typeof STOPPED;
       try {
-        next = await within(stopped === null ? iter.next() : Promise.race([iter.next(), stopped]), wait);
-      } catch (e) {
-        return fail(`invalid: the stream threw (${e instanceof Error ? e.name : 'error'})`);
+        got = await Promise.race([...racing.map((a) => a.first), timed, ...(stopped === null ? [] : [stopped])]);
+      } finally {
+        clearTimeout(timer);
       }
-      if (next === STOPPED) return fail(cut(t) ? 'interrupted: the turn was stopped from outside' : 'aborted: the route changed the journey');
-      if (next === TIMED_OUT) return first ? fail(`timeout: no answer began within ${Math.round(wait)} ms`, true) : fail(`timeout: the answer was not done within the model's ${t.deps.business.model.timeoutMs} ms`);
+      if (got === STOPPED) return fail(cut(t) ? 'interrupted: the turn was stopped from outside' : 'aborted: the route changed the journey');
+      if (got === TIMED_OUT) return fail(`timeout: no answer began within ${Math.round(firstBy - started)} ms`, true);
+      if (got === HEDGE) {
+        hedgeAt = null;
+        // Nothing of the round said yet, and the turn not stopped: the backup.
+        if (!sp.spoke && !cut(t) && stop?.aborted !== true) ask(true);
+        continue;
+      }
+      const a = got.a;
+      const failed = 'thrown' in got ? threw(got.thrown) : !got.r.done && got.r.value.type === 'error' ? `${got.r.value.kind}: ${got.r.value.detail}` : null;
+      if (!('thrown' in got) && !got.r.done) a.firstMs = Date.now() - a.started;
+      // A failure while the other may still begin is that request's alone.
+      if (failed !== null && asked.some((o) => o !== a && o.ms === null)) {
+        end(a, failed);
+        continue;
+      }
+      begun = got;
+    }
+    // The first to begin is the answer; the other, still waiting, is stopped.
+    const w = begun.a;
+    for (const o of asked) {
+      if (o === w || o.ms !== null) continue;
+      o.lost = true;
+      end(o);
+    }
+    const calls: Extract<ModelEvent, { type: 'tool_call' }>[] = [];
+    let text = '';
+    let pending: FirstEvent | null = begun;
+    for (;;) {
+      let next: IteratorResult<ModelEvent>;
+      if (pending !== null) {
+        const p: FirstEvent = pending;
+        pending = null;
+        if ('thrown' in p) return fail(threw(p.thrown));
+        next = p.r;
+      } else {
+        // Every event before the attempt's deadline: a model that trickles its answer is bounded as one that never starts.
+        let got: IteratorResult<ModelEvent> | typeof TIMED_OUT | typeof STOPPED;
+        try {
+          got = await within(stopped === null ? w.iter.next() : Promise.race([w.iter.next(), stopped]), deadline - Date.now());
+        } catch (e) {
+          return fail(threw(e));
+        }
+        if (got === STOPPED) return fail(cut(t) ? 'interrupted: the turn was stopped from outside' : 'aborted: the route changed the journey');
+        if (got === TIMED_OUT) return fail(`timeout: the answer was not done within the model's ${t.deps.business.model.timeoutMs} ms`);
+        next = got;
+      }
       if (next.done) break;
-      if (first) firstMs = Date.now() - started;
-      first = false;
       const ev = next.value;
       // The answer brings words or a call: a piece owed from the round before is not its last, and is said now.
       if (ev.type === 'text' || ev.type === 'tool_call') sp.pay(false);
@@ -1246,19 +1340,27 @@ async function streamOnce(t: Turn, sp: Speaker, req: ModelRequest, firstWaitMs: 
         break;
       } else return fail(`${ev.kind}: ${ev.detail}`, false, ev.kind === 'rate_limited' ? (ev.retryAfterMs !== undefined ? { retryAfterMs: ev.retryAfterMs } : {}) : undefined);
     }
+    if (text.trim() === '' && calls.length === 0 && !emptyOk) return fail('empty: the model said nothing and called nothing');
+    return { ok: true, calls, text };
   } finally {
     outer?.removeEventListener('abort', abortWithTurn);
-    const ms = Date.now() - started;
-    t.model.ms += ms;
-    (t.model.requests ??= []).push({ firstMs, ms, ...(waitedMs > 0 ? { waitedMs } : {}), ...(failed !== undefined ? { error: failed } : {}), ...(t.correcting ? { correction: true as const } : {}) });
+    const now = Date.now();
+    // The requests' time: the two of a hedged pair side by side count once.
+    t.model.ms += now - started;
+    const hedged = asked.length > 1;
+    for (const a of asked) {
+      (t.model.requests ??= []).push({
+        firstMs: a.firstMs,
+        ms: a.ms ?? now - a.started,
+        ...(waitedMs > 0 && a.backupAfterMs === undefined ? { waitedMs } : {}),
+        ...(a.error !== undefined ? { error: a.error } : {}),
+        ...(t.correcting ? { correction: true as const } : {}),
+        ...(hedged ? { hedged: true as const } : {}),
+        ...(a.backupAfterMs !== undefined ? { backup: { afterMs: a.backupAfterMs } } : {}),
+        ...(a.lost === true ? { lost: true as const } : {}),
+      });
+    }
   }
-  if (text.trim() === '' && calls.length === 0 && !emptyOk) {
-    const r = fail('empty: the model said nothing and called nothing');
-    // The request is timed already; its failure is this.
-    t.model.requests!.at(-1)!.error = failed;
-    return r;
-  }
-  return { ok: true, calls, text };
 }
 
 /**

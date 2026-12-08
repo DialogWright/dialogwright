@@ -44,18 +44,27 @@ export function cassetteModel(o: { path: string; inner: ConverseModel | null; id
         return;
       }
       const events: ModelEvent[] = [];
-      for await (const e of o.inner.stream(req, signal)) {
-        events.push(e);
-        yield e;
+      let kept = false;
+      try {
+        for await (const e of o.inner.stream(req, signal)) {
+          events.push(e);
+          yield e;
+        }
+        // A transient failure (a timeout, an HTTP failure, the provider's rate limit) is not an answer: it is not kept, so it never replays.
+        const last = events.at(-1);
+        if (last?.type === 'error' && (last.kind === 'timeout' || last.kind === 'http' || last.kind === 'rate_limited')) return;
+        // Nor is a request aborted (stopped by the runtime: the turn stopped, or the other of two side by side began first).
+        if (signal.aborted) return;
+        // Kept as the next attempt recorded for its request, which is this one's where requests were asked one at a time;
+        // of two asked side by side (a backup, model.hedgeAfterMs), the one that answered, the other stopped unrecorded.
+        mkdirSync(dirname(o.path), { recursive: true });
+        const at = read().filter((e) => e.key === key).length;
+        appendFileSync(o.path, `${JSON.stringify({ key, attempt: at, model: o.inner.id, events } satisfies Entry)}\n`);
+        kept = true;
+      } finally {
+        // Not kept (a transient failure, or stopped before its end): its attempt is given back, so the request asked again is asked of the model.
+        if (!kept) attempts.set(key, Math.max(0, (attempts.get(key) ?? 1) - 1));
       }
-      // A transient failure (a timeout, an HTTP failure, the provider's rate limit) is not an answer: it is not kept, so it never replays.
-      const last = events.at(-1);
-      if (last?.type === 'error' && (last.kind === 'timeout' || last.kind === 'http' || last.kind === 'rate_limited')) {
-        attempts.set(key, attempt);
-        return;
-      }
-      mkdirSync(dirname(o.path), { recursive: true });
-      appendFileSync(o.path, `${JSON.stringify({ key, attempt, model: o.inner.id, events } satisfies Entry)}\n`);
     },
   };
 }

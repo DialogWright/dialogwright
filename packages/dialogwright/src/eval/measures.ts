@@ -169,9 +169,16 @@ const timedOut = (r: ModelRequestTime): boolean => r.error?.startsWith('timeout'
  */
 export function turnWouldTimeOut(t: TurnTiming, ms: number): boolean {
   let before = 0;
+  // A backup of a hedged pair (model.hedgeAfterMs) shares its first's time: it is counted from the first's start, its
+  // first event too (the runtime gives the two together half the model's time to begin). The one of the two stopped
+  // because the other began first (`lost`) held up nothing.
+  let pairBefore = 0;
   for (const r of t.requests) {
-    const spent = before + (r.waitedMs ?? 0);
-    if (wouldTimeOut({ ...r, ms: r.ms + spent }, ms)) return true;
+    const after = r.backup?.afterMs;
+    const spent = after !== undefined ? pairBefore + after : before + (r.waitedMs ?? 0);
+    if (after === undefined) pairBefore = spent;
+    const shifted = { ...r, ms: r.ms + spent, ...(after !== undefined && r.firstMs !== null ? { firstMs: r.firstMs + after } : {}) };
+    if (r.lost !== true && wouldTimeOut(shifted, ms)) return true;
     before = r.error?.startsWith('rate_limited') === true ? spent + r.ms : 0;
   }
   return false;
