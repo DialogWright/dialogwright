@@ -75,7 +75,7 @@ async function boot(env: Env = {}, o: { converse?: boolean; turnstile?: boolean 
   const verified: string[] = [];
   const turnstileFetch = (async (url: string | URL | Request, init?: RequestInit) => {
     verified.push(`${String(url)} ${String(init?.body)}`);
-    return new Response(JSON.stringify({ success: o.turnstile !== false, 'error-codes': o.turnstile === false ? ['invalid-input-response'] : [] }), { status: 200 });
+    return new Response(JSON.stringify({ success: o.turnstile !== false, 'error-codes': o.turnstile === false ? ['invalid-input-response'] : [], hostname: 'localhost', action: 'optin' }), { status: 200 });
   }) as typeof fetch;
   const all: Env = {
     ...server, ...APP_ENV, TEXT_FROM: FROM, TWILIO_ACCOUNT_SID: `AC${'2'.repeat(32)}`, TEXT_CONSENT: 'required', TEXT_CONSENT_DIR: join(dir, 'consent'),

@@ -6,7 +6,7 @@ import { checkAlways, identifier, matching, text } from '../../define/schema/com
 import { policyRuleEntry } from '../../define/schema/policy';
 import { TWILIO_TTS_PROVIDERS } from '../../channel/voiceProviders';
 import { MODEL_EFFORTS } from '../model/types';
-import { textsOptInSchema } from '../../texts/optIn';
+import { textsOptInSchema } from '../../texts/optInSchema';
 
 /**
  * agent.yaml: everything about a business the converse runtime (docs/designs/2026-11-11-agent-runtime.md)

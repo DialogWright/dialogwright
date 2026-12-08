@@ -11,13 +11,22 @@ export const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile
 /** Where the page loads the widget's script from (the page's Content-Security-Policy allows it, on that page only). */
 export const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
+/** The action the page's widget names (data-action), which Cloudflare's answer must give back. */
+export const TURNSTILE_ACTION = 'optin';
+
 /** How long Cloudflare is given to answer before the token counts as not checked. */
 const VERIFY_TIMEOUT_MS = 5000;
 
-/** What Cloudflare said of a token: whether it passed, and its error codes (`unreachable` where it did not answer). */
+/**
+ * What Cloudflare said of a token: whether it passed, its error codes (`unreachable` where it did not answer),
+ * and, where it gave them, the hostname the widget was shown on and the action it named, which the page
+ * holds to its own.
+ */
 export interface TurnstileVerdict {
   readonly ok: boolean;
   readonly codes: string[];
+  readonly hostname?: string;
+  readonly action?: string;
 }
 
 /** A token's check, as the page asks it: the secret, the token, and the address it came from (null where unknown). */
@@ -37,9 +46,13 @@ export async function verifyTurnstile(secret: string, token: string, ip: string 
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
     if (!res.ok) return { ok: false, codes: [`http-${res.status}`] };
-    const answer = (await res.json().catch(() => null)) as { success?: unknown; 'error-codes'?: unknown } | null;
+    const answer = (await res.json().catch(() => null)) as { success?: unknown; 'error-codes'?: unknown; hostname?: unknown; action?: unknown } | null;
     const codes = Array.isArray(answer?.['error-codes']) ? answer['error-codes'].filter((c): c is string => typeof c === 'string') : [];
-    return { ok: answer?.success === true, codes };
+    return {
+      ok: answer?.success === true, codes,
+      ...(typeof answer?.hostname === 'string' ? { hostname: answer.hostname } : {}),
+      ...(typeof answer?.action === 'string' ? { action: answer.action } : {}),
+    };
   } catch {
     return { ok: false, codes: ['unreachable'] };
   }

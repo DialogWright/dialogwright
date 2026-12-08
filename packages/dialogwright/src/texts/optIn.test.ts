@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { clientAddress, optInRoute, optInSettings, textsOptInSchema, OPT_IN_PATH, type OptInRouteDeps, type TextsOptIn } from './optIn';
-import { verifyTurnstile, TURNSTILE_VERIFY_URL } from './turnstile';
+import { verifyTurnstile, TURNSTILE_VERIFY_URL, type TurnstileVerdict } from './turnstile';
+import { NANP_NOT_US_CA, optInTakes } from './optInSchema';
 import { memoryConsentStore, type ConsentRecord, type ConsentStore } from './consent';
 import { fakeTextProvider, recordingTexts, TextKeys } from './record';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,7 +54,7 @@ afterEach(async () => {
 });
 
 /** The route alone, on a server of its own: its path as the route sees it, a 404 for anything it does not own. */
-async function serve(over: Partial<OptInRouteDeps> & { turnstileOk?: boolean } = {}): Promise<Harness> {
+async function serve(over: Partial<OptInRouteDeps> & { verdict?: TurnstileVerdict } = {}): Promise<Harness> {
   const store = over.store === undefined ? memoryConsentStore() : over.store;
   const provider = fakeTextProvider();
   // The app's sender as a page is given it, held to the rule at its strictest: the confirmation goes only once the consent is kept.
@@ -74,7 +75,7 @@ async function serve(over: Partial<OptInRouteDeps> & { turnstileOk?: boolean } =
     publicHost: PUBLIC,
     verify: async (secret, token, ip) => {
       asked.push({ secret, token, ip });
-      return over.turnstileOk === false ? { ok: false, codes: ['invalid-input-response'] } : { ok: true, codes: [] };
+      return over.verdict ?? { ok: true, codes: [], hostname: PUBLIC, action: 'optin' };
     },
     ...over,
   });
@@ -128,6 +129,28 @@ describe('textsOptInSchema', () => {
     expect(issues({ confirmation: 'Example Visits: you are signed up. Msg & data rates may apply. Reply HELP for help.' })).toEqual([expect.stringMatching(/^confirmation: .*STOP.* -> .+/)]);
     expect(issues({ confirmation: 'Signed up for texts. Reply HELP for help, STOP to opt out. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^confirmation: .*Example Visits.* -> .+/)]);
     expect(issues({ confirmation: 'Example Visits: signed up. Reply STOP to opt out. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^confirmation: .*HELP.* -> .+/)]);
+  });
+
+  it('refuses help without STOP, HELP or the rates notice', () => {
+    expect(issues({ help: 'Message frequency varies. Reply HELP for help. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^help: .*STOP.* -> add "Reply STOP to opt out" to help/)]);
+    expect(issues({ help: 'Reply STOP to opt out. Msg & data rates may apply.' })).toEqual([expect.stringMatching(/^help: .*HELP.* -> add "Reply HELP for help" to help/)]);
+    expect(issues({ help: 'Reply HELP for help, STOP to opt out.' })).toEqual([expect.stringMatching(/^help: .*rates may apply.* -> .+/)]);
+  });
+
+  it('takes numbers: us-ca or any, and nothing else', () => {
+    expect(issues({ numbers: 'any' })).toEqual([]);
+    expect(issues({ numbers: 'us-ca' })).toEqual([]);
+    expect(issues({ numbers: 'world' as never })).toEqual([expect.stringMatching(/^numbers: /)]);
+  });
+
+  it('us-ca takes the US, its territories and Canada, and none of the other NANP countries\' codes nor the non-geographic ones', () => {
+    for (const code of ['212', '416', '604', '787', '939', '340', '671', '670', '684', '555']) expect(optInTakes(`+1${code}5550177`), code).toBe(true);
+    for (const code of ['242', '246', '264', '268', '284', '345', '441', '473', '649', '658', '664', '721', '758', '767', '784', '809', '829', '849', '868', '869', '876', '800', '900']) {
+      expect(NANP_NOT_US_CA.has(code), code).toBe(true);
+      expect(optInTakes(`+1${code}5550177`), code).toBe(false);
+    }
+    expect(optInTakes('+442079460958')).toBe(false);
+    expect(optInTakes('+442079460958', 'any')).toBe(true);
   });
 
   it('takes terms and privacy as https addresses only', () => {
@@ -259,9 +282,46 @@ describe('the opt-in page', () => {
     });
 
     it('Turnstile fails the token', async () => {
-      const h = await serve({ turnstileOk: false });
+      const h = await serve({ verdict: { ok: false, codes: ['invalid-input-response'] } });
       expect((await submit(h.base)).status).toBe(403);
       expect(h.store.history(APP, NUMBER)).toEqual([]);
+      expect(h.provider.sent).toEqual([]);
+    });
+
+    it.each<[string, TurnstileVerdict]>([
+      ['Turnstile passed a widget on another hostname', { ok: true, codes: [], hostname: 'elsewhere.example', action: 'optin' }],
+      ['Turnstile passed a widget that named another action', { ok: true, codes: [], hostname: PUBLIC, action: 'login' }],
+      ['Turnstile\'s answer names no hostname or action', { ok: true, codes: [] }],
+    ])('%s', async (_why, verdict) => {
+      const h = await serve({ verdict });
+      expect((await submit(h.base)).status).toBe(403);
+      expect(h.store.history(APP, NUMBER)).toEqual([]);
+      expect(h.provider.sent).toEqual([]);
+      expect(h.logs.some((l) => l.includes('Turnstile refused'))).toBe(true);
+    });
+
+    it.each<[string, string]>([
+      ['the number is another country\'s (+44)', '+44 20 7946 0958'],
+      ['the number is a +1 number of another NANP country (Jamaica, 876)', '+1 876 555 0177'],
+      ['the number is a +1 toll-free number', '+1 800 555 0177'],
+      ['the number is a +1 premium-rate number', '+1 900 555 0177'],
+    ])('%s', async (_why, number) => {
+      const h = await serve();
+      const r = await submit(h.base, { number });
+      expect(r.status).toBe(400);
+      expect(r.html).toContain('US and Canadian mobile numbers only');
+      expect(h.asked).toEqual([]);
+      expect(h.provider.sent).toEqual([]);
+    });
+
+    it('the number\'s latest record is a STOP: and the page says to text START', async () => {
+      const store = memoryConsentStore();
+      store.append({ app: APP, number: NUMBER, status: 'revoked', source: 'keyword', asked: '', answered: 'STOP', evidence: {} }, Date.UTC(2026, 11, 7, 12));
+      const h = await serve({ store });
+      const r = await submit(h.base);
+      expect(r.status).toBe(409);
+      expect(r.html).toContain('Texts to this phone were stopped. To receive them again, reply START to a text from Example Visits.');
+      expect(store.history(APP, NUMBER).map((x) => x.status)).toEqual(['revoked']);
       expect(h.provider.sent).toEqual([]);
     });
 
@@ -312,6 +372,30 @@ describe('the opt-in page', () => {
       expect(h.asked).toEqual([]);
       expect(h.store.history(APP, NUMBER)).toEqual([]);
     });
+  });
+
+  it('a US number, a Canadian one and one of a US territory are taken; with numbers: any, another country\'s too', async () => {
+    const h = await serve();
+    for (const n of ['+1 212 555 0177', '+1 416 555 0178', '+1 787 555 0179']) expect((await submit(h.base, { number: n })).status).toBe(200);
+    // Each sent to its number as E.164, by its area code (the 555-01xx lines are fictional).
+    expect(h.provider.sent.map((x) => /^\+1(\d{3})555017\d$/.exec(x.to)?.[1])).toEqual(['212', '416', '787']);
+    const any = await serve({ optIn: { ...OPT_IN, numbers: 'any' } });
+    expect((await submit(any.base, { number: '+44 20 7946 0958' })).status).toBe(200);
+    expect(any.store.latest(APP, '+442079460958')?.status).toBe('granted');
+  });
+
+  it('a confirmation whose send throws leaves the consent kept, the page saying the text did not go, and its form answered the same again', async () => {
+    const store = memoryConsentStore();
+    const h = await serve({ store, texts: { send: async () => { throw new Error('audit sink down'); } } });
+    const token = await formToken(h.base);
+    const r = await submit(h.base, { token });
+    expect(r.status).toBe(200);
+    expect(r.html).toContain('could not be sent');
+    expect(store.history(APP, NUMBER)).toHaveLength(1);
+    const again = await submit(h.base, { token });
+    expect(again.status).toBe(200);
+    expect(again.html).toContain('could not be sent');
+    expect(store.history(APP, NUMBER)).toHaveLength(1);
   });
 
   it('a double submit records once', async () => {

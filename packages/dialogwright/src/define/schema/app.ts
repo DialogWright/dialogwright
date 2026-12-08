@@ -11,7 +11,7 @@ import { whenSchema } from './condition';
 import { CHAT_DATA_KEY, HEADER_NAME } from '../../core/transfer';
 import { hoursProblems } from '../../core/hours';
 import { PERSONA_FILE, PERSONA_VALUE } from './persona';
-import { textsOptInSchema } from '../../texts/optIn';
+import { textsOptInSchema } from '../../texts/optInSchema';
 
 /** How an app's conversation is run (app.yaml's `mode`): scripted, the default, or agent (agent.yaml, the converse runtime, the one agent mode). The name `converse` was this mode's before the rename and is refused with RENAMED_MODE_FIX. */
 export const APP_MODES = ['scripted', 'agent'] as const;

@@ -1915,13 +1915,21 @@
             "help": {
               "type": "string",
               "minLength": 1,
-              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", and \"Reply HELP for help, STOP to opt out\"."
+              "description": "The disclosures under the box, word for word: how often texts come, \"Msg & data rates may apply\", and \"Reply HELP for help, STOP to opt out\". It must say HELP and STOP (in capitals) and \"rates may apply\"."
             },
             "version": {
               "type": "string",
               "minLength": 1,
               "maxLength": 40,
               "description": "The page's wording version (for example \"2026-12-07\"), kept in each consent the page takes: change it whenever the wording changes."
+            },
+            "numbers": {
+              "description": "The numbers the page takes. \"us-ca\": +1 numbers of the US, its territories and Canada; a number of another NANP country (the Caribbean's, Bermuda's), a non-geographic +1 code (toll-free, premium rate) or another country's is refused, nothing kept and nothing texted, as numbers that invite SMS pumping. \"any\": every number. Default \"us-ca\" (decided 2026-12-07).",
+              "type": "string",
+              "enum": [
+                "us-ca",
+                "any"
+              ]
             }
           },
           "required": [

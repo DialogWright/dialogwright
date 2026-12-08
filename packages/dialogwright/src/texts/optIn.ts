@@ -1,12 +1,11 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
-import { z } from 'zod';
-import { checkAlways, matching, text } from '../define/schema/common';
 import { formFromOwnPage } from '../server/localOnly';
 import type { AppRoute } from '../server/appRoutes';
 import { consentNumber, type ConsentRecord, type ConsentStore } from './consent';
-import { TURNSTILE_SCRIPT_URL, type TurnstileVerify } from './turnstile';
+import { optInTakes, type TextsOptIn } from './optInSchema';
+import { TURNSTILE_ACTION, TURNSTILE_SCRIPT_URL, type TurnstileVerify } from './turnstile';
 import type { Texts } from './types';
 
 /**
@@ -18,8 +17,9 @@ import type { Texts } from './types';
  *
  * A submit is taken only once each check passes, in this order: the form's own token (a signed hidden
  * field, the page's only state: no cookie) and its Origin (formFromOwnPage, the check every form of the
- * engine's makes); the box ticked and a phone number; Cloudflare Turnstile's token (TEXT_OPTIN_TURNSTILE,
- * on by default); the limits (TEXT_OPTIN_LIMIT_PER_HOUR from one address, TEXT_OPTIN_LIMIT_PER_DAY in
+ * engine's makes); the box ticked and a phone number the app takes (texts.optIn.numbers: US and Canadian by
+ * default); Cloudflare Turnstile's token (TEXT_OPTIN_TURNSTILE, on by default), shown on the server's own
+ * hostname with this page's action; a number whose latest record is not a STOP; the limits (TEXT_OPTIN_LIMIT_PER_HOUR from one address, TEXT_OPTIN_LIMIT_PER_DAY in
  * all). Then the consent is kept in the app's consent store (TEXT_CONSENT's) and the confirmation is texted
  * through the app's own sender, in that order, so under TEXT_CONSENT=required the sender finds the consent
  * it holds the text to. A form sent twice is taken once.
@@ -30,50 +30,7 @@ import type { Texts } from './types';
 /** Where the page is, below the app's base (`/<app id>`). */
 export const OPT_IN_PATH = '/texts';
 
-const STOP = /\bSTOP\b/;
-const HELP = /\bHELP\b/;
-const RATES = /rates may apply/i;
-
-const httpsAddress = () => matching(/^https:\/\/[^\s<>"']+$/, 'is not an https address', 'write the page\'s whole address, starting https://');
-
-/**
- * texts.optIn, in app.yaml (a scripted app) and agent.yaml (an agent app) alike: the opt-in page's words,
- * each the app's own, said word for word. `pnpm check` refuses wording or a confirmation without STOP or
- * the rates notice, and a confirmation without the business's name or HELP.
- */
-export const textsOptInSchema = z
-  .strictObject({
-    business: text().describe('The business\'s name, as the page\'s title and heading show it, and as the confirmation text must name it.'),
-    purpose: text().describe('What the business texts about, shown under its name (for example "Texts about your visits: reminders and updates when something changes.").'),
-    wording: text().describe('The consent wording, word for word: the label of the box a person ticks, shown unticked. It must say STOP (in capitals) and "rates may apply" (for example "I agree to receive texts from Example Co about my visits. Message frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.").'),
-    confirmation: text().describe('The text sent once a consent is kept, word for word. It must name the business and say HELP and STOP (in capitals) and "rates may apply".'),
-    terms: httpsAddress().describe('The business\'s terms page, linked under the form.'),
-    privacy: httpsAddress().describe('The business\'s privacy page, linked under the form.'),
-    help: text().describe('The disclosures under the box, word for word: how often texts come, "Msg & data rates may apply", and "Reply HELP for help, STOP to opt out".'),
-    version: text().max(40, { error: 'is too long: at most 40 characters' }).describe('The page\'s wording version (for example "2026-12-07"), kept in each consent the page takes: change it whenever the wording changes.'),
-  })
-  .check(checkAlways((value, ctx) => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
-    const v = value as Record<string, unknown>;
-    const issue = (path: string, message: string, fix: string): void => ctx.addIssue({ code: 'custom', path: [path], message, params: { fix } });
-    for (const field of ['wording', 'confirmation'] as const) {
-      const s = v[field];
-      if (typeof s !== 'string' || s === '') continue;
-      if (!STOP.test(s)) issue(field, 'does not say STOP (in capitals), the word a person texts to stop the texts', `add "Reply STOP to opt out" to ${field}`);
-      if (!RATES.test(s)) issue(field, 'does not say "rates may apply", the message and data rates notice', `add "Msg & data rates may apply" to ${field}`);
-    }
-    const confirmation = v.confirmation;
-    if (typeof confirmation === 'string' && confirmation !== '') {
-      if (!HELP.test(confirmation)) issue('confirmation', 'does not say HELP (in capitals), the word a person texts for help', 'add "Reply HELP for help" to confirmation');
-      const business = v.business;
-      if (typeof business === 'string' && business !== '' && !confirmation.toLowerCase().includes(business.toLowerCase())) {
-        issue('confirmation', `does not name the business, "${business}"`, `begin confirmation with "${business}: "`);
-      }
-    }
-  }))
-  .describe('The opt-in page, /<app id>/texts: a public page where a person gives a number and ticks a box to be texted, the consent kept in the consent store (TEXT_CONSENT) and a confirmation texted (TEXT_FROM). Default: none.');
-
-export type TextsOptIn = z.output<typeof textsOptInSchema>;
+export { textsOptInSchema, type TextsOptIn } from './optInSchema';
 
 /** The page's settings (each per app, and under a host may be an app's own). */
 export interface OptInSettings {
@@ -219,6 +176,8 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
   const closed = optInClosed({ store: deps.store !== null, texts: deps.texts !== null, settings });
   const turnstile = settings.turnstile && settings.siteKey !== null && settings.secretKey !== null;
   const where = `${deps.base}${OPT_IN_PATH}`;
+  // The server's own hostname (PUBLIC_HOST, any port taken off), which Turnstile's answer must name.
+  const ownHost = deps.publicHost.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:\d+$/, '');
   const warnings: string[] = [];
   if (closed !== null) warnings.push(`texts opt-in page ${where}: takes no sign-up: ${closed.setting}; ${closed.fix}`);
   if (!settings.turnstile) warnings.push(`texts opt-in page ${where}: TEXT_OPTIN_TURNSTILE=off: a sign-up is taken with no check that a person sent it; only for a test or a page with no public address`);
@@ -262,15 +221,32 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
     if (form.get('consent') !== 'yes') return refuse(400, 'Tick the box to agree to receive texts.', typed);
     const number = consentNumber(typed);
     if (number === null) return refuse(400, 'Enter a mobile number, with its area code.', typed);
+    // Only the numbers the app takes (texts.optIn.numbers, US and Canadian by default): another country's, or a
+    // +1 code of the Caribbean, Bermuda or a non-geographic service, invites SMS pumping.
+    if (!optInTakes(number, optIn.numbers)) return refuse(400, 'This page takes US and Canadian mobile numbers only.', typed);
     const address = clientAddress(req);
     if (settings.turnstile) {
       const response = form.get('cf-turnstile-response') ?? '';
       if (response === '') return refuse(403, 'The check that a person is signing up did not finish. Wait for it, then send the form again.', typed);
       const verdict = await deps.verify(settings.secretKey!, response, address);
-      if (!verdict.ok) {
-        deps.log(`texts opt-in page: Turnstile refused a sign-up (${verdict.codes.join(', ') || 'no code'})`);
+      // Passed, on this page: the widget shown on the server's own hostname, naming this page's action (a token a widget elsewhere made is not this page's).
+      const why = !verdict.ok ? verdict.codes.join(', ') || 'no code' : verdict.hostname?.toLowerCase() !== ownHost ? `hostname ${verdict.hostname ?? 'none'}, not ${ownHost}` : verdict.action !== TURNSTILE_ACTION ? `action ${verdict.action ?? 'none'}, not ${TURNSTILE_ACTION}` : null;
+      if (why !== null) {
+        deps.log(`texts opt-in page: Turnstile refused a sign-up (${why})`);
         return refuse(403, 'The check that a person is signing up did not pass. Send the form again.', typed);
       }
+    }
+    // A number whose latest record is a STOP is signed up again only by its own START, texted from the phone: never by this page.
+    let latest: ConsentRecord | null;
+    try {
+      latest = deps.store!.latest(deps.appId, number);
+    } catch (err) {
+      deps.log(`texts opt-in page: the consent store could not be read for ...${number.slice(-4)} (${err instanceof Error ? err.message : 'error'}): nothing kept, nothing texted`);
+      return refuse(500, 'Your sign-up could not be recorded just now. Try again later.', typed);
+    }
+    if (latest?.status === 'revoked') {
+      deps.log(`texts opt-in page: a sign-up for ...${number.slice(-4)} refused: its latest record is a STOP (${latest.id})`);
+      return refuse(409, `Texts to this phone were stopped. To receive them again, reply START to a text from ${optIn.business}.`, typed);
     }
     const now = deps.now();
     forget(now);
@@ -300,9 +276,15 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
       deps.log(`texts opt-in page: the audit row of consent ${record.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     // Sent only once the consent is kept, so the rule at the sender (TEXT_CONSENT=required) finds it; its key is the record's id, so it is sent once.
-    const receipt = await deps.texts!.send({ to: number, body: optIn.confirmation, key: record.id });
-    const sent = !['failed', 'limited', 'no-consent', 'refused'].includes(receipt.status);
-    deps.log(`texts opt-in page: consent ${record.id} kept for ...${number.slice(-4)}; the confirmation ${sent ? 'sent' : `not sent (${receipt.status})`}`);
+    // A send that throws (its audit row not written, say) leaves the consent kept: the page says the text did not go.
+    let status: string;
+    try {
+      status = (await deps.texts!.send({ to: number, body: optIn.confirmation, key: record.id })).status;
+    } catch (err) {
+      status = `error: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    const sent = !['failed', 'limited', 'no-consent', 'refused'].includes(status) && !status.startsWith('error');
+    deps.log(`texts opt-in page: consent ${record.id} kept for ...${number.slice(-4)}; the confirmation ${sent ? 'sent' : `not sent (${status})`}`);
     return { status: 200, html: doneHtml({ optIn, last4: number.slice(-4), sent, lang: deps.lang ?? 'en', accent: deps.accent }) };
   }
 
@@ -341,7 +323,15 @@ export function optInRoute(deps: OptInRouteDeps): { route: AppRoute; warnings: s
       if (before !== undefined) return send(await before.answer);
       const answer = take(req, form);
       used.set(token, { at: now, answer });
-      const a = await answer;
+      let a: Answer;
+      try {
+        a = await answer;
+      } catch (err) {
+        // Nothing should throw here; were it to, the token is let go (never left to answer every repeat with the throw) and the person told.
+        used.delete(token);
+        deps.log(`texts opt-in page: a sign-up failed: ${err instanceof Error ? err.message : String(err)}`);
+        return send(refuse(500, 'Your sign-up could not be recorded just now. Try again later.', typedNumber(form)));
+      }
       // A form refused may be sent again with its token (corrected, after the back button); one taken is answered as it was.
       if (a.status !== 200) used.delete(token);
       return send(a);
@@ -440,7 +430,7 @@ ${o.body}
 function formHtml(o: { optIn: TextsOptIn; action: string; token: string; siteKey: string | null; lang: string; accent: string | undefined; notice: string | null; error?: string; number?: string }): string {
   const notice = o.notice === null ? '' : `<p class="notice" role="status">${esc(o.notice)}</p>`;
   const error = o.error === undefined ? '' : `<p class="error" role="alert">${esc(o.error)}</p>`;
-  const widget = o.siteKey === null ? '' : `<div class="cf-turnstile" data-sitekey="${esc(o.siteKey)}"></div>\n<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
+  const widget = o.siteKey === null ? '' : `<div class="cf-turnstile" data-sitekey="${esc(o.siteKey)}" data-action="${TURNSTILE_ACTION}"></div>\n<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
   const body = `<p class="purpose">${esc(o.optIn.purpose)}</p>
 ${notice}${error}
 <form method="post" action="${esc(o.action)}">

@@ -1,5 +1,5 @@
 import type { IncomingText, TextContext, Texts } from '../../texts/types';
-import type { TextsOptIn } from '../../texts/optIn';
+import type { TextsOptIn } from '../../texts/optInSchema';
 import type { SlotCandidate, SlotContext, SlotSpec } from '../slots/types';
 import type { Ack } from '../fia';
 import type { Decision } from '../decision';
