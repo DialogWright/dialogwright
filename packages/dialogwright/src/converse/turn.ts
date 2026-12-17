@@ -2577,7 +2577,7 @@ async function recallAtStart(t: Turn, now: Date): Promise<CallerRecall | null> {
   const number = st.caller.number;
   if (deps.recall === undefined || number === undefined || number.trim() === '') return null;
   const timeoutMs = deps.recallTimeoutMs ?? RECALL_TIMEOUT_MS;
-  const got = await askRecall(deps.recall, { number, channel: st.channel, now, env: deps.env ?? (() => undefined) }, timeoutMs);
+  const got = await askRecall(deps.recall, { number, callId: st.callId, channel: st.channel, now, env: deps.env ?? (() => undefined) }, timeoutMs);
   if (got.failed !== undefined) {
     t.recallFailed = got.failed;
     deps.log?.(`${st.callId}: the app's recall ${got.failed === 'timeout' ? `was not in within ${timeoutMs} ms` : `failed: ${got.error ?? 'unknown error'}`}; going on without it`);

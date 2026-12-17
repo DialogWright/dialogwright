@@ -18,6 +18,8 @@ export interface CallerRecall {
 /** What the app's recall is asked with: the number calling (whole), the channel, the time and the app's settings by name. */
 export interface RecallQuery {
   number: string;
+  /** The call's own id: the same as an action's `ctx.callId` and the call's record (its trace's sessionId). */
+  callId: string;
   channel: 'voice' | 'chat';
   now: Date;
   env(name: string): string | undefined;

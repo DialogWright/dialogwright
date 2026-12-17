@@ -126,7 +126,8 @@ describe('a returning caller: the greeting', () => {
     expect(s.messages).toEqual([{ role: 'assistant', content: [{ type: 'text', text: 'Hi Pat, are you calling about your lamp, or is this something new?' }] }]);
     expect(s.caller.recalled).toBe(ABOUT);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ number: NUMBER, channel: 'voice', now: NOW });
+    // The call's own id, as an action's ctx.callId and the trace's sessionId, so the app can tie the call to its records.
+    expect(asked[0]).toMatchObject({ number: NUMBER, channel: 'voice', now: NOW, callId: 'call-1' });
     expect(asked[0]!.env('RECALL_DAYS')).toBe('30');
     expect(h.traces[0]).toMatchObject({ turnIndex: 0, recalled: true });
     expect(JSON.stringify(h.traces[0])).not.toContain('lamp that flickers');
@@ -266,7 +267,7 @@ describe('a returning caller: the greeting', () => {
 });
 
 describe('a returning caller: the recall\'s shape and the greeting\'s fill', () => {
-  const q: RecallQuery = { number: NUMBER, channel: 'voice', now: NOW, env: () => undefined };
+  const q: RecallQuery = { number: NUMBER, callId: 'call-1', channel: 'voice', now: NOW, env: () => undefined };
   it('takes only string values and a string about; anything else returned is nothing known', async () => {
     const odd = (async () => ({ values: { first: 'Pat', count: 3 }, about: 7 })) as unknown as CallerRecallFn;
     expect(await askRecall(odd, q, 50)).toEqual({ recall: { values: { first: 'Pat' }, about: '' } });
