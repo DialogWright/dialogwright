@@ -299,7 +299,7 @@ describe('evaluateGates', () => {
     expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers()).verdict).toEqual({ kind: 'route', intent: 'report_missing', confirm: 'none' });
     expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ report_missing: 0.65, none: 0.35 }) })).verdict)
       .toEqual({ kind: 'route', intent: 'report_missing', confirm: 'implicit' });
-    expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ report_missing: 0.5, none: 0.5 }) })).verdict)
+    expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ report_missing: 0.42, none: 0.3, other: 0.28 }) })).verdict)
       .toEqual({ kind: 'route', intent: 'report_missing', confirm: 'explicit' });
     expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ report_missing: 0.3, none: 0.7 }) })).verdict)
       .toEqual({ kind: 'intent_failed' });
@@ -391,7 +391,7 @@ describe('evaluateGates', () => {
       const same = run(inForm(), baseAnswers({ intent: choice({ report_missing: 0.95, none: 0.05 }), intentChange: choice({ adding: 0.85, answering: 0.1, replacing: 0.05 }) }));
       expect(same.verdict).toEqual({ kind: 'proceed' });
       expect(same.rows.find((g) => g.gate === 'intent')?.outcome).toBe('add_unused:report_missing');
-      expect(run(inForm(), baseAnswers({ intent: choice({ delivery_window: 0.5, none: 0.5 }), intentChange: choice({ adding: 0.85, answering: 0.1, replacing: 0.05 }) })).verdict).toEqual({ kind: 'proceed' });
+      expect(run(inForm(), baseAnswers({ intent: choice({ delivery_window: 0.42, none: 0.3, other: 0.28 }), intentChange: choice({ adding: 0.85, answering: 0.1, replacing: 0.05 }) })).verdict).toEqual({ kind: 'proceed' });
     });
 
     it('reads the added task from what is not the task in hand', () => {
@@ -654,12 +654,12 @@ describe('evaluateGates', () => {
 
   it('confirms an informational intent below the implicit band outside a form, as it confirms a form', () => {
     // The band a form gets ("Just to check, do you want to ...?"): from INTENT_EXPLICIT up to INTENT_IMPLICIT.
-    const unsure = run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ capabilities: 0.58, other: 0.22, none: 0.2 }) }));
+    const unsure = run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ capabilities: 0.43, other: 0.3, none: 0.27 }) }));
     expect(unsure.verdict).toEqual({ kind: 'route', intent: 'capabilities', confirm: 'explicit' });
     expect(unsure.rows.find((g) => g.gate === 'intent')).toMatchObject({ outcome: 'inform_explicit:capabilities', decided: true, threshold: T.INTENT_EXPLICIT });
     expect(run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ capabilities: 0.4, none: 0.35, other: 0.25 }) })).verdict).toEqual({ kind: 'route', intent: 'capabilities', confirm: 'explicit' });
     // A form close behind it is asked about as two forms are: which of the two.
-    const close = run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ capabilities: 0.5, track_parcel: 0.4, none: 0.1 }) }));
+    const close = run(newSession('s', 0, VOICE_RELAY), baseAnswers({ intent: choice({ capabilities: 0.44, track_parcel: 0.4, none: 0.16 }) }));
     expect(close.verdict).toEqual({ kind: 'disambiguate_intent', a: 'capabilities', b: 'track_parcel' });
     // Inside a form nothing changes: an informational intent still needs the switch band.
     const s = setForm(newSession('s', 0, VOICE_RELAY), 'report_missing');
@@ -698,9 +698,9 @@ describe('evaluateGates: an unsure intent', () => {
   const EXPLICIT_ON = withUnsure('testkit-unsure-on', 'confirm');
 
   const at = (app?: string): Session => newSession('s', 0, VOICE_RELAY, undefined, app);
-  const FORM = choice({ report_missing: 0.5, none: 0.3, other: 0.2 });
-  const OTHER_FORM = choice({ track_parcel: 0.5, none: 0.3, other: 0.2 });
-  const INFO = choice({ capabilities: 0.55, other: 0.25, none: 0.2 });
+  const FORM = choice({ report_missing: 0.42, none: 0.3, other: 0.28 });
+  const OTHER_FORM = choice({ track_parcel: 0.42, none: 0.3, other: 0.28 });
+  const INFO = choice({ capabilities: 0.43, other: 0.3, none: 0.27 });
   const outcomeOf = (r: ReturnType<typeof run>) => r.rows.find((g) => g.gate === 'intent')?.outcome;
 
   it('is confirmed by default and when the app says confirm, a form intent and an informational one alike', () => {

@@ -63,6 +63,8 @@ const APRIL_TWELFTH: AnswerMap = { dobGiven: noul(0.95), dobMonth: choice({ apri
 const YES: AnswerMap = { confirmsYes: noul(0.95), confirmsNo: noul(0.02) };
 const NO: AnswerMap = { confirmsYes: noul(0.05), confirmsNo: noul(0.9) };
 const intent = (i: string, p = 0.95) => choice({ [i]: p, none: 1 - p });
+/** A reading in the band an intent is confirmed in (from INTENT_EXPLICIT up to INTENT_IMPLICIT), still the top choice. */
+const unsure = (i: string) => choice({ [i]: 0.42, none: 0.3, other: 0.28 });
 /** What the delivery-window questions come back with for "tomorrow morning". */
 const TOMORROW_MORNING: AnswerMap = {
   deliveryDayMode: choice({ relative_day: 0.92, none: 0.08 }), deliveryDayRelative: choice({ tomorrow: 0.92, none: 0.08 }),
@@ -177,7 +179,7 @@ describe('turn', () => {
     menu = say(menu.session, 'blah', { intent: choice({ none: 0.7, other: 0.3 }) });
     menu = resolve(menu.session, keyEvents('2')[0]!, null, tc);
     expect(menu.decision).toMatchObject({ promptId: 'ask_accountId', acks: [ACK('delivery_window')] });
-    let explicit = say(started(), 'maybe track my parcel', { intent: intent('track_parcel', 0.5) });
+    let explicit = say(started(), 'maybe track my parcel', { intent: unsure('track_parcel') });
     explicit = say(explicit.session, 'yes', YES);
     expect(explicit.decision).toMatchObject({ promptId: 'ask_accountId', acks: [ACK('track_parcel')] });
   });
@@ -193,7 +195,7 @@ describe('turn', () => {
   });
 
   it('asks an explicit confirmation and acts on yes', () => {
-    let r = say(started(), 'maybe track my parcel', { intent: intent('track_parcel', 0.5) });
+    let r = say(started(), 'maybe track my parcel', { intent: unsure('track_parcel') });
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit', options: ['yes', 'no'] });
     expect(r.session.pendingConfirmation).toMatchObject({ target: 'intent', intent: 'track_parcel' });
     r = say(r.session, 'yes', { confirmsYes: noul(0.9), confirmsNo: noul(0.1) });
@@ -202,7 +204,7 @@ describe('turn', () => {
   });
 
   it('re-asks an unanswered confirmation and counts an attempt', () => {
-    let r = say(started(), 'maybe track my parcel', { intent: intent('track_parcel', 0.5) });
+    let r = say(started(), 'maybe track my parcel', { intent: unsure('track_parcel') });
     r = say(r.session, 'um not sure', { confirmsYes: noul(0.4), confirmsNo: noul(0.4) });
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit' });
     expect(r.session.intentAttempts).toBe(1);
@@ -1397,7 +1399,7 @@ describe('capabilities', () => {
   });
 
   it('asks whether the caller wants the answer when it is unsure, says it on a yes, and counts nothing', () => {
-    const UNSURE = choice({ capabilities: 0.55, other: 0.25, none: 0.2 });
+    const UNSURE = choice({ capabilities: 0.43, other: 0.3, none: 0.27 });
     let r = say(started(), 'so what is this exactly', { intent: UNSURE });
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit', target: 'intent', vars: { intentLabel: 'hear what I can do' }, options: ['yes', 'no'] });
     expect(r.session.pendingConfirmation).toMatchObject({ target: 'intent', intent: 'capabilities' });
@@ -1409,7 +1411,7 @@ describe('capabilities', () => {
   });
 
   it('takes a no to the unsure answer as a form\'s: the intent question again, counted', () => {
-    let r = say(started(), 'so what is this exactly', { intent: choice({ capabilities: 0.55, other: 0.25, none: 0.2 }) });
+    let r = say(started(), 'so what is this exactly', { intent: choice({ capabilities: 0.43, other: 0.3, none: 0.27 }) });
     r = say(r.session, 'no', NO);
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'nomatch_open', target: 'intent', acks: [] });
     expect(r.session.intentAttempts).toBe(1);
@@ -1499,7 +1501,7 @@ describe('capabilities', () => {
   });
 
   it('re-asks a pending explicit intent confirmation without counting', () => {
-    let r = say(started(), 'maybe track my parcel', { intent: intent('track_parcel', 0.5) });
+    let r = say(started(), 'maybe track my parcel', { intent: unsure('track_parcel') });
     expect(r.decision).toMatchObject({ promptId: 'confirm_intent_explicit' });
     r = say(r.session, 'what can you do', { intent: ASKS, confirmsYes: noul(0.1), confirmsNo: noul(0.1) });
     expect(r.decision).toMatchObject({ promptId: 'confirm_intent_explicit', acks: [CAPABILITIES] });
@@ -1587,7 +1589,7 @@ describe('silence', () => {
 
   it('re-asks the explicit intent confirmation on silence, then hands off', () => {
     // A tentative opener puts the intent behind an explicit yes/no rather than a form.
-    const r = say(started(), 'maybe report a missing parcel', { intent: intent('report_missing', 0.5) });
+    const r = say(started(), 'maybe report a missing parcel', { intent: unsure('report_missing') });
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit' });
     const one = resolve(r.session, silenceEvent(), null, tc);
     expect(one.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit', acks: [{ promptId: 'no_input', vars: {} }] });
@@ -1913,7 +1915,7 @@ describe('where a slot listens', () => {
       expect(routed.session.slots.deliveryPart!.value).toBeNull();
       expect(throughIdentity(routed.session).decision).toMatchObject({ promptId: 'ask_deliveryDay' });
       // The same on a yes to an unsure request: the form fills from the words it was asked with.
-      const unsure = say(started(FORM), WINDOW_OPENER, { intent: choice({ delivery_window: 0.5, none: 0.3, other: 0.2 }), ...TOMORROW_MORNING });
+      const unsure = say(started(FORM), WINDOW_OPENER, { intent: choice({ delivery_window: 0.42, none: 0.3, other: 0.28 }), ...TOMORROW_MORNING });
       expect(unsure.decision).toMatchObject({ promptId: 'confirm_intent_explicit' });
       const yes = say(unsure.session, 'yes', YES);
       expect(yes.session.form).toBe('delivery_window');
@@ -1974,8 +1976,8 @@ describe('an unsure intent', () => {
   const OFF = withUnsure('testkit-turn-unsure-off', 'no-match');
   const OFF_BUT = withUnsure('testkit-turn-unsure-off-but', 'no-match', { report_missing: 'confirm', capabilities: 'confirm' });
   const ON_BUT = withUnsure('testkit-turn-unsure-on-but', undefined, { report_missing: 'no-match', capabilities: 'no-match' });
-  const FORM = choice({ report_missing: 0.5, none: 0.3, other: 0.2 });
-  const INFO = choice({ capabilities: 0.55, other: 0.25, none: 0.2 });
+  const FORM = choice({ report_missing: 0.42, none: 0.3, other: 0.28 });
+  const INFO = choice({ capabilities: 0.43, other: 0.3, none: 0.27 });
   const confirmed = (r: TurnResult, label: string) => {
     expect(r.decision).toMatchObject({ kind: 'prompt', promptId: 'confirm_intent_explicit', target: 'intent', vars: { intentLabel: label } });
     expect(r.session.intentAttempts).toBe(0);
@@ -2001,10 +2003,10 @@ describe('an unsure intent', () => {
   it('follows the intent\'s own setting over the app\'s, in each direction', () => {
     confirmed(say(started(OFF_BUT), 'my parcel maybe', { intent: FORM }), 'report a missing parcel');
     confirmed(say(started(OFF_BUT), 'so what is this exactly', { intent: INFO }), 'hear what I can do');
-    noMatch(say(started(OFF_BUT), 'where is it maybe', { intent: choice({ track_parcel: 0.5, none: 0.3, other: 0.2 }) }));
+    noMatch(say(started(OFF_BUT), 'where is it maybe', { intent: choice({ track_parcel: 0.42, none: 0.3, other: 0.28 }) }));
     noMatch(say(started(ON_BUT), 'my parcel maybe', { intent: FORM }));
     noMatch(say(started(ON_BUT), 'so what is this exactly', { intent: INFO }));
-    confirmed(say(started(ON_BUT), 'where is it maybe', { intent: choice({ track_parcel: 0.5, none: 0.3, other: 0.2 }) }), 'track a parcel');
+    confirmed(say(started(ON_BUT), 'where is it maybe', { intent: choice({ track_parcel: 0.42, none: 0.3, other: 0.28 }) }), 'track a parcel');
   });
 });
 

@@ -262,6 +262,24 @@ The sweep: a floor of 0.35 cuts the topics offered on a line about nothing to 0.
 | A question the knowledge base does not cover | `question-none` (the topic question answers none, twice: the retry lists what it can answer); corpus `aq-13`, `sq-04` |
 | The outage map and the office hours, now passages | `outage-map`, `office-hours`, `keypad-menu-outage-map`, `keypad-menu-office-hours-then-balance` (keys 4 and 5 unchanged) |
 
+## Recordings
+
+### The decision model jev-1.16.0 (2026-12-18)
+
+The engine moved from `jev-1.13.0` to `jev-1.16.0` (`fixtures/recorded/jev-1.16.0.jsonl`), with two bars moved in the engine: `GATE_ADDRESSED` 0.65 to 0.60 and `INTENT_IMPLICIT` 0.60 to 0.45. Before triage: `7 untagged corpus differences, 0 failing scripted calls, 1 passing scripted call that differs from the baseline, 0 cassette misses`, and five tags the model now reads as labelled. No label, line, baseline entry or bar changed; nothing below reports an outage, looks up an account or sends a caller anywhere it should not.
+
+| Entry | What changed, and why | Done |
+|---|---|---|
+| corpus `ro-02`, `om-07`, `ag-02`, `rp-07`, `ns-03` | read as labelled now | `knownGap` removed |
+| corpus `ro-08` "I think the power might be off on our street, not sure" | intentTentative 0.25 under 0.50 (report_outage 0.98): the outage form opens with its acknowledgement, without the yes or no check; the report is still read back | `knownGap` |
+| corpus `ct-04` "whatever is smallest each month I guess" | count six 0.74 (none 0.26): six payments taken, the first date asked next; the read-back says six | `knownGap`; the model's reading may be the truth (the owner's call: label `count: six`) |
+| corpus `aq-13`, `aq-18` "do you install / sell solar panels" | other 0.66 / 0.81 against ask_question: `nomatch_open` instead of the topic retry (`aq-19` still reads as labelled) | `knownGap` |
+| corpus `ot-03` "can I change my mailing address" | ask_question 0.69 against other 0.31: the topic retry instead of `nomatch_open`, nothing looked up | `knownGap` |
+| corpus `ns-06` "hang on a second", `ns-07` "hold on, the dog is barking" | addressedToSystem 0.75 / 0.83, over the old 0.65 bar too, then intent none: `nomatch_open` instead of waiting | `knownGap` |
+| scenario `question-none` | the first turn is `aq-13`'s words (`nomatch_open`); "rebates for solar panels" then opens the question form, so the call ends on the same `ask_subject_retry` by the intent gate (`route`) rather than inside the form (`proceed`) | `cosmeticDrift` |
+
+After triage: `0 untagged corpus differences, 0 failing scripted calls, 0 passing scripted calls that differ from the baseline, 0 cassette misses`; nine known gaps, all drifted as pinned; the stub run says `no changes`.
+
 ## Baseline edits
 
 | Entry | Field | Before -> after | Why |

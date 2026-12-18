@@ -81,7 +81,7 @@ describe('bookings', () => {
   });
 
   it("keeps the opener's part of the day through an explicit intent check, and a yes that names one wins", () => {
-    const opener = say(started(), 'maybe reschedule with dr chen in the morning', { intent: choice({ reschedule: 0.5, none: 0.5 }), ...provider('chen'), ...timeOfDay('morning') });
+    const opener = say(started(), 'maybe reschedule with dr chen in the morning', { intent: choice({ reschedule: 0.42, none: 0.3, other: 0.28 }), ...provider('chen'), ...timeOfDay('morning') });
     expect(opener.decision).toMatchObject({ promptId: 'confirm_intent_explicit' });
     const plain = say(opener.session, 'yes', { confirmsYes: noul(0.9), confirmsNo: noul(0.1) });
     expect(plain.session.form).toBe('reschedule');

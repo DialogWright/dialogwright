@@ -85,15 +85,15 @@ describe('buildClient', () => {
     const custom = resolveJevProvider({ JEV_PROVIDER: 'custom', JEV_BASE_URL: 'http://127.0.0.1:9', JEV_MODEL: 'open-jev-7b' });
     expect(buildClient('jev', defaultCorpusFile(), t, undefined, custom).answeredBy).toEqual({ provider: 'custom', model: 'open-jev-7b', official: false });
     withEnv({ JEV_PROVIDER: 'vercel', AI_GATEWAY_API_KEY: 'test-key' }, () => {
-      expect(buildClient('jev', defaultCorpusFile(), t).answeredBy).toEqual({ provider: 'vercel', model: 'typesafe-ai/jev', official: true });
+      expect(buildClient('jev', defaultCorpusFile(), t).answeredBy).toEqual({ provider: 'vercel', model: 'typesafe-ai/jev-1.16.0', official: true });
     });
   });
 
   it('records and replays each model in its own cassette, the pinned one by default', () => {
     withEnv({}, () => {
       const replay = buildClient('recorded', defaultCorpusFile(), t) as CassetteClient;
-      expect(replay.path).toBe('src/testing/testkit/fixtures/recorded/jev-1.13.0.jsonl');
-      expect(replay.answeredBy).toEqual({ provider: 'typesafe', model: 'jev-1.13.0', official: true });
+      expect(replay.path).toBe('src/testing/testkit/fixtures/recorded/jev-1.16.0.jsonl');
+      expect(replay.answeredBy).toEqual({ provider: 'typesafe', model: 'jev-1.16.0', official: true });
     });
     withEnv({ JEV_PROVIDER: 'openrouter' }, () => {
       expect((buildClient('recorded', defaultCorpusFile(), t) as CassetteClient).path).toBe('src/testing/testkit/fixtures/recorded/typesafe__jev-1.13.jsonl');
@@ -111,12 +111,12 @@ describe('buildClient', () => {
 
 describe('cassettePath', () => {
   it('is one file per pinned model under the app\'s fixtures/recorded', () => {
-    withEnv({}, () => expect(cassettePath()).toBe('src/testing/testkit/fixtures/recorded/jev-1.13.0.jsonl'));
+    withEnv({}, () => expect(cassettePath()).toBe('src/testing/testkit/fixtures/recorded/jev-1.16.0.jsonl'));
     expect(cassettePath('jev-2.0.0')).toBe('src/testing/testkit/fixtures/recorded/jev-2.0.0.jsonl');
   });
 
   it('follows the resolved model, made safe to name a file', () => {
-    withEnv({ JEV_PROVIDER: 'vercel' }, () => expect(cassettePath()).toBe('src/testing/testkit/fixtures/recorded/typesafe-ai__jev.jsonl'));
+    withEnv({ JEV_PROVIDER: 'vercel' }, () => expect(cassettePath()).toBe('src/testing/testkit/fixtures/recorded/typesafe-ai__jev-1.16.0.jsonl'));
     expect(cassettePath('typesafe/jev-1.13')).toBe('src/testing/testkit/fixtures/recorded/typesafe__jev-1.13.jsonl');
   });
 });
@@ -128,7 +128,7 @@ describe('providerFor and modelHeader', () => {
     withEnv({}, () => {
       expect(providerFor('stub')).toBeNull();
       expect(providerFor('heuristic')).toBeNull();
-      expect(providerFor('recorded')).toMatchObject({ provider: 'typesafe', model: 'jev-1.13.0', apiKey: null });
+      expect(providerFor('recorded')).toMatchObject({ provider: 'typesafe', model: 'jev-1.16.0', apiKey: null });
       expect(() => providerFor('jev')).toThrow(/TYPESAFE_API_KEY/);
       expect(() => providerFor('record')).toThrow(/TYPESAFE_API_KEY/);
     });
@@ -137,7 +137,7 @@ describe('providerFor and modelHeader', () => {
   it('says which model answers a run, a replay as replayed, and nothing for a stub', () => {
     expect(modelHeader('stub', null)).toEqual([]);
     const official = resolveJevProvider({}, { needKey: false });
-    expect(modelHeader('recorded', official)).toEqual(['model jev-1.13.0 from typesafe, replayed from its cassette']);
+    expect(modelHeader('recorded', official)).toEqual(['model jev-1.16.0 from typesafe, replayed from its cassette']);
     expect(modelHeader('jev', custom)).toEqual(['model open-jev-7b from custom (http://127.0.0.1:9)', UNCALIBRATED_WARNING]);
   });
 

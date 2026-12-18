@@ -141,7 +141,7 @@ describe('loadConfig', () => {
 
   it('resolves the model\'s provider for the jev client only, and names the key variable it needs', () => {
     expect(loadConfig(base).jevProvider).toBeNull();
-    expect(loadConfig({ ...base, JEV_CLIENT: 'jev', TYPESAFE_API_KEY: 'test-key' }).jevProvider).toMatchObject({ provider: 'typesafe', model: 'jev-1.13.0', official: true });
+    expect(loadConfig({ ...base, JEV_CLIENT: 'jev', TYPESAFE_API_KEY: 'test-key' }).jevProvider).toMatchObject({ provider: 'typesafe', model: 'jev-1.16.0', official: true });
     expect(() => loadConfig({ ...base, JEV_CLIENT: 'jev', JEV_PROVIDER: 'openrouter', TYPESAFE_API_KEY: 'test-key' })).toThrow('missing required environment variable OPENROUTER_API_KEY (JEV_PROVIDER=openrouter)');
     expect(() => loadConfig({ ...base, JEV_CLIENT: 'jev', JEV_PROVIDER: 'nope' })).toThrow(/JEV_PROVIDER must be typesafe, openrouter, vercel or custom/);
     const custom = loadConfig({ ...base, JEV_CLIENT: 'jev', JEV_PROVIDER: 'custom', JEV_BASE_URL: 'http://127.0.0.1:8080', JEV_MODEL: 'open-jev-7b' });

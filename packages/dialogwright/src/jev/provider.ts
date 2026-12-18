@@ -7,7 +7,7 @@ import { JEV_MODEL } from './sdkClient';
  *
  * - `typesafe` (the default): https://api.typesafe.ai, TYPESAFE_API_KEY, the pinned JEV_MODEL.
  * - `openrouter`: https://openrouter.ai/api, OPENROUTER_API_KEY, `typesafe/jev-1.13`.
- * - `vercel` (the AI Gateway): https://ai-gateway.vercel.sh/typesafe, AI_GATEWAY_API_KEY, `typesafe-ai/jev`.
+ * - `vercel` (the AI Gateway): https://ai-gateway.vercel.sh/typesafe, AI_GATEWAY_API_KEY, `typesafe-ai/jev-1.16.0` (the gateway's pinned id for the pinned JEV_MODEL; `typesafe-ai/jev` is an alias that moves).
  * - `custom`: JEV_BASE_URL and JEV_MODEL (both required), JEV_API_KEY (optional: a local server may need none).
  *
  * The first three serve TypeSafe's Jev, so they are `official`. A custom endpoint, an open-weight
@@ -35,7 +35,7 @@ const OFFICIAL: Record<Exclude<JevProviderName, 'custom'>, { baseURL: string; ke
   typesafe: { baseURL: 'https://api.typesafe.ai', keyVar: 'TYPESAFE_API_KEY', model: JEV_MODEL },
   // OpenRouter documents POST /api/v1/systemone; the SDK appends /v1/systemone to the base.
   openrouter: { baseURL: 'https://openrouter.ai/api', keyVar: 'OPENROUTER_API_KEY', model: 'typesafe/jev-1.13' },
-  vercel: { baseURL: 'https://ai-gateway.vercel.sh/typesafe', keyVar: 'AI_GATEWAY_API_KEY', model: 'typesafe-ai/jev' },
+  vercel: { baseURL: 'https://ai-gateway.vercel.sh/typesafe', keyVar: 'AI_GATEWAY_API_KEY', model: 'typesafe-ai/jev-1.16.0' },
 };
 
 type Env = Record<string, string | undefined>;
@@ -99,7 +99,7 @@ export function resolveJevProvider(env: Env = process.env, opts: { needKey?: boo
 /**
  * A cassette's file name: the model id, made safe to name a file. A slash or backslash (a
  * gateway's `vendor/model`) becomes two underscores, anything else outside letters, digits, dot,
- * dash and underscore one. The pinned model's is `jev-1.13.0.jsonl`, as it always was.
+ * dash and underscore one. The pinned model's is `jev-1.16.0.jsonl`.
  */
 export function cassetteFileName(model: string): string {
   return `${model.replace(/[/\\]/g, '__').replace(/[^A-Za-z0-9._-]/g, '_')}.jsonl`;

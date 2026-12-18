@@ -34,7 +34,7 @@ function fakeJudge(unfaithful: ReadonlySet<string>, opts: { fail?: string } = {}
       judge.asked++;
       if (opts.fail !== undefined) throw new Error(opts.fail);
       const said = (req.state as { span: { said: string } }).span.said;
-      return { answers: { renderSpanDrift: { type: 'noul' as const, noul: unfaithful.has(said) ? 0.9 : 0.1 } }, model: 'jev-1.13.0', usage: { inputTokens: 10, outputTokens: 1, estimated: false }, latencyMs: 1, source: 'jev' as const };
+      return { answers: { renderSpanDrift: { type: 'noul' as const, noul: unfaithful.has(said) ? 0.9 : 0.1 } }, model: 'jev-1.16.0', usage: { inputTokens: 10, outputTokens: 1, estimated: false }, latencyMs: 1, source: 'jev' as const };
     },
   };
   return judge;
@@ -178,8 +178,8 @@ describe('render:judge-eval', () => {
     const out = join(dir, 'report.md');
     expect(await judgeEvalCommand(['--cases', cases, '--out', out], run.io)).toBe(0);
     expect(judge.asked).toBe(5);
-    const cassette = judgeCassettePath(cases, 'jev-1.13.0');
-    expect(cassette).toBe(join(dir, 'recorded', 'jev-1.13.0.jsonl'));
+    const cassette = judgeCassettePath(cases, 'jev-1.16.0');
+    expect(cassette).toBe(join(dir, 'recorded', 'jev-1.16.0.jsonl'));
     expect(loadCassette(cassette).size).toBe(5);
     const text = run.out.join('\n');
     expect(text.indexOf('## Everyday messages')).toBeLessThan(text.indexOf('## The hard cases, by family'));
@@ -281,7 +281,7 @@ describe('answer cases (speaks: answer; a knowledge answer worded for the caller
       async ask(req) {
         const said = (req.state as { answer: { said: string } }).answer.said;
         asked.push(said);
-        return { answers: { renderAnswerDrift: { type: 'noul', noul: said.includes('no limit') ? 0.9 : 0.1 } }, model: 'jev-1.13.0', usage: { inputTokens: 1, outputTokens: 1, estimated: false }, latencyMs: 1, source: 'jev' };
+        return { answers: { renderAnswerDrift: { type: 'noul', noul: said.includes('no limit') ? 0.9 : 0.1 } }, model: 'jev-1.16.0', usage: { inputTokens: 1, outputTokens: 1, estimated: false }, latencyMs: 1, source: 'jev' };
       },
     };
     const results = await evaluateCases(cases, judge);

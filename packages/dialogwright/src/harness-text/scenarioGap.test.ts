@@ -20,11 +20,11 @@ useTestkit();
 /**
  * A scripted call's known gap (Scenario.knownGap) at the regression's level: a call run on the stub
  * (the baseline), and again on a client that reads its opener as a real model is known to (the
- * request said at 0.55, so the engine checks it with a yes or no first), compared as `regress` does.
+ * request said at 0.42, so the engine checks it with a yes or no first), compared as `regress` does.
  */
 const stub = new FixtureStubClient(loadCorpus(defaultCorpusFile()), { sharpness: 0.9, fallback: new HeuristicStubClient({ todayIso: '2026-09-18' }) });
 
-/** The stub, but the request it reads at 0.55 rather than its label's sharpness (or `none` at 0.9, with `unsure: false`). */
+/** The stub, but the request it reads at 0.42 rather than its label's sharpness (or `none` at 0.9, with `unsure: false`). */
 function modelClient(unsure = true): JevClient {
   return {
     ask: async (req) => {
@@ -32,7 +32,7 @@ function modelClient(unsure = true): JevClient {
       const intent = r.answers.intent;
       if (intent?.type === 'choice' && intent.choice === 'track_parcel') {
         r.answers.intent = unsure
-          ? { type: 'choice', choice: 'track_parcel', probabilities: { track_parcel: 0.55, none: 0.45 }, confidence: 0.55 }
+          ? { type: 'choice', choice: 'track_parcel', probabilities: { track_parcel: 0.42, none: 0.3, other: 0.28 }, confidence: 0.42 }
           : { type: 'choice', choice: 'none', probabilities: { track_parcel: 0.1, none: 0.9 }, confidence: 0.9 };
       }
       return r;
@@ -40,7 +40,7 @@ function modelClient(unsure = true): JevClient {
   };
 }
 
-const REASON = 'the opener read at 0.55, so the request is checked with a yes or no first: one more question, safe';
+const REASON = 'the opener read at 0.42, so the request is checked with a yes or no first: one more question, safe';
 const KNOWN_END = { promptId: 'confirm_intent_explicit', acks: [], form: null, gate: null };
 const call: Scenario = {
   id: 'parcel-opener',

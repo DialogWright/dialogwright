@@ -49,9 +49,13 @@ voice:
 thresholds:
   URGENT_SURE: 0.4
 
-# The engine's own model questions need to know whom the caller is addressing.
+# The engine's own model questions need to know whom the caller is addressing, and what it does:
+# the question of whether a caller asks for a person (wantsHuman, before the intent) reads it, and a
+# caller asking for Riley by name asks for what this line itself does, not for a person instead of it.
+# Without it, "put me through to Riley" read wantsHuman 0.67 to 0.76 on jev-1.16.0 and went to the main
+# line; with it 0.15 to 0.38, while "operator" and "a person" still read 0.91 to 1.00 (2026-12-18).
 wording:
-  addressee: the Example Front Desk line
+  addressee: the Example Front Desk line, which puts callers through to Riley Moreno, Sam Okafor and Jordan Lee
 
 # What a transfer hands the person who takes the call: every slot the call holds (the callback number
 # by its last four, as the records keep it), and the values the caller never confirmed named as such,

@@ -990,6 +990,13 @@
       "slots": {
         "lossDate": "2026-09-11"
       }
+    },
+    "knownGap": {
+      "reason": "\"yes, but it was on friday\" at the read-back (corpus cr-06): on jev-1.16.0 confirmsNo 0.99 (confirmsYes 0.94), so the read-back is rejected rather than confirmed with a change, and no filing is tried (the last gate is the coverage check at verification, getCoverage ALLOW, where the label's yes-with-a-change reached createClaim and the gate's confirmed rule refused it, BLOCK); either way the day is taken (lossDateWeekday friday 1.00) and the caller hears the read-back again with Friday, September 11, nothing filed without a yes",
+      "outcome": {
+        "verdict": "rejected",
+        "gate": "getCoverage:ALLOW"
+      }
     }
   },
   {
@@ -1960,6 +1967,17 @@
       "decision": "prompt",
       "promptId": "nomatch_dtmf_menu",
       "text": "I understand, let's get this sorted."
+    },
+    "knownGap": {
+      "reason": "the third turn, \"is it really not gonna determine that i'm frustrated?\" (corpus fr-10), reads on jev-1.16.0 as asking what the line can do: intent capabilities 0.66 (none 0.34), frustration high 0.66; so it is no miss and the keypad menu is not offered yet: the caller hears the acknowledgement and the capabilities line, ending \"How can I help you today?\", nothing done",
+      "outcome": {
+        "promptId": "ask_intent",
+        "acks": [
+          "ack_frustration",
+          "capabilities"
+        ],
+        "verdict": "inform"
+      }
     }
   },
   {
@@ -2120,15 +2138,6 @@
       "principalLevel": 2,
       "gate": "getClaim:ALLOW",
       "text": "Your claim 4655"
-    },
-    "knownGap": {
-      "reason": "'what about my physical therapy claim' after claim 4702's status: claim_4655 0.54 against none 0.44, one hundredth under the 0.55 bar (0.52 to 0.54 on each recording of 2026-10-17), so the caller is asked which claim, and says it again",
-      "outcome": {
-        "promptId": "ask_claimSelect",
-        "acks": [],
-        "form": "claim_status",
-        "gate": "listClaims:ALLOW"
-      }
     }
   },
   {

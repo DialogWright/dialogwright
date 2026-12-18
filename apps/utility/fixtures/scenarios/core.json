@@ -1058,6 +1058,7 @@
   },
   {
     "id": "question-none",
+    "cosmeticDrift": true,
     "steps": [
       {
         "say": "do you install solar panels"

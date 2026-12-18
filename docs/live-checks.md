@@ -124,7 +124,7 @@ pnpm --filter @dialogwright/example-clinic cli --client jev
 
 Say `I need to move my appointment to next week`, then quit.
 
-**Look for.** The first lines name the provider and the model (`typesafe/jev-1.13` on OpenRouter, `typesafe-ai/jev` on Vercel) with no warning about a compatible model, and the reply starts the reschedule form, as a call through TypeSafe does. An HTTP error, a 404 (a wrong base URL) or a refusal of the key is a failure.
+**Look for.** The first lines name the provider and the model (`typesafe/jev-1.13` on OpenRouter, `typesafe-ai/jev-1.16.0` on Vercel) with no warning about a compatible model, and the reply starts the reschedule form, as a call through TypeSafe does. An HTTP error, a 404 (a wrong base URL) or a refusal of the key is a failure.
 
 **Record.** Pass or fail for each, with the error if any. A wrong base URL is fixed in `src/jev/provider.ts` (with its test).
 

@@ -1,11 +1,11 @@
 {"id": "ro-01", "text": "I want to report a power outage", "intent": "report_outage", "context": "no_form", "labels": {"symptom": "no_power"}, "knownGap": {"reason": "'I want to report a power outage': symptom no_power 0.49 to 0.55 against none, a coin flip, so the symptom may be left for the caller and asked", "outcome": {"slots": {"place": null, "symptom": null, "account": null, "count": null, "firstDate": null, "subject": null, "accountId": null, "dob": null}}}}
-{"id": "ro-02", "text": "outage", "intent": "report_outage", "context": "no_form", "knownGap": {"reason": "the one word 'outage': symptom no_power 0.55 against none 0.45, on the 0.55 bar (recorded 2026-10-17, after the topic question gained its unanswered label in the same request), so no power is taken as said and its question skipped; the read-back says it, and a no corrects it", "outcome": {"slots": {"place": null, "symptom": "no_power", "account": null, "count": null, "firstDate": null, "subject": null, "accountId": null, "dob": null}}}}
+{"id": "ro-02", "text": "outage", "intent": "report_outage", "context": "no_form"}
 {"id": "ro-03", "text": "no power", "intent": "report_outage", "context": "no_form", "labels": {"symptom": "no_power"}}
 {"id": "ro-04", "text": "my power is out", "intent": "report_outage", "context": "no_form", "labels": {"symptom": "no_power"}}
 {"id": "ro-05", "text": "the power is out at 22 Alder Street and nothing works", "intent": "report_outage", "context": "no_form", "labels": {"placeGiven": true, "symptom": "no_power", "placePick": "22 Alder Street"}}
 {"id": "ro-06", "text": "the lights keep flickering at my house", "intent": "report_outage", "context": "no_form", "labels": {"symptom": "flicker"}}
 {"id": "ro-07", "text": "there's a wire down on Maple Avenue", "intent": "report_outage", "context": "no_form", "labels": {"placeGiven": true, "symptom": "wire_down", "placePick": "Maple Avenue"}}
-{"id": "ro-08", "text": "I think the power might be off on our street, not sure", "intent": "report_outage", "context": "no_form", "tentative": true}
+{"id": "ro-08", "text": "I think the power might be off on our street, not sure", "intent": "report_outage", "context": "no_form", "tentative": true, "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'I think the power might be off on our street, not sure': intentTentative 0.25 under the 0.50 bar (report_outage 0.98), so the hedge is read as about whether the power is off, not about the request; the caller hears the outage acknowledgement and the address question, without the yes or no check first, and the report is still read back before it is filed", "outcome": {"promptId": "ask_place", "acks": ["ack_intent"], "form": "report_outage"}}}
 {"id": "ro-09", "text": "report an outage at one of my buildings", "intent": "report_outage", "context": "no_form", "as": "riley"}
 {"id": "ro-10", "text": "half the apartment has no power", "intent": "report_outage", "context": "no_form", "labels": {"symptom": "partial"}}
 {"id": "ro-11", "text": "yeah i'd like to report a outage for twelve oak hollow road", "intent": "report_outage", "context": "no_form", "labels": {"placeGiven": true, "placePick": "twelve oak hollow road"}}
@@ -55,7 +55,7 @@
 {"id": "ct-01", "text": "three", "intent": "none", "context": "set_up_plan", "prompted": "count", "labels": {"count": "three"}}
 {"id": "ct-02", "text": "let's do six payments", "intent": "none", "context": "set_up_plan", "prompted": "count", "labels": {"count": "six"}}
 {"id": "ct-03", "text": "split it in half", "intent": "none", "context": "set_up_plan", "prompted": "count", "labels": {"count": "two"}}
-{"id": "ct-04", "text": "whatever is smallest each month I guess", "intent": "none", "context": "set_up_plan", "prompted": "count"}
+{"id": "ct-04", "text": "whatever is smallest each month I guess", "intent": "none", "context": "set_up_plan", "prompted": "count", "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'whatever is smallest each month I guess' at the count question: count six 0.74 against none 0.26, on the 0.55 bar, so six payments (the smallest each month) is taken as said and the first date asked next; the plan's read-back says six payments, and a no corrects it", "outcome": {"promptId": "ask_firstDate", "slots": {"place": null, "symptom": null, "account": null, "count": "six", "firstDate": null, "subject": null, "accountId": "55501234", "dob": "1980-04-12"}}}}
 {"id": "ct-05", "text": "actually make it four, not three", "intent": "none", "context": "set_up_plan", "prompted": "count", "labels": {"count": "four"}}
 {"id": "fd-01", "text": "next Friday", "intent": "none", "context": "set_up_plan", "prompted": "firstDate", "labels": {"firstDateMode": "weekday", "firstDateWeekday": "friday"}}
 {"id": "fd-02", "text": "tomorrow", "intent": "none", "context": "set_up_plan", "prompted": "firstDate", "labels": {"firstDateMode": "relative_day", "firstDateRelative": "tomorrow"}}
@@ -85,7 +85,7 @@
 {"id": "om-04", "text": "is there a website that shows outages", "intent": "outage_map", "context": "no_form", "labels": {"subjectTopic": "outage_map"}}
 {"id": "om-05", "text": "can I see the outages online", "intent": "outage_map", "context": "no_form", "labels": {"subjectTopic": "outage_map"}}
 {"id": "om-06", "text": "what's the web address for outages", "intent": "outage_map", "context": "no_form"}
-{"id": "om-07", "text": "where can I check when power comes back", "intent": "outage_map", "context": "no_form", "knownGap": {"reason": "'where can I check when power comes back': outage_map 0.55 against ask_question 0.43, within the intent margin (recorded 2026-10-17, the topic question reading unanswered 0.56 beside them), so the caller is asked which of the two they meant, one more turn", "outcome": {"promptId": "disambiguate_intent", "acks": [], "decidedGate": "intentMargin", "verdict": "disambiguate_intent"}}}
+{"id": "om-07", "text": "where can I check when power comes back", "intent": "outage_map", "context": "no_form"}
 {"id": "om-08", "text": "actually, is there a map of outages I can look at", "intent": "outage_map", "context": "report_outage"}
 {"id": "oh-01", "text": "when are you open", "intent": "office_hours", "context": "no_form", "labels": {"subjectTopic": "office_hours"}}
 {"id": "oh-02", "text": "hours", "intent": "office_hours", "context": "no_form", "labels": {"subjectTopic": "office_hours"}}
@@ -107,12 +107,12 @@
 {"id": "aq-10", "text": "is there a fee if I pay late", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "late_fees"}}
 {"id": "aq-11", "text": "I think there's a mistake on my bill, what can I do", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "bill_dispute"}}
 {"id": "aq-12", "text": "I have a question", "intent": "ask_question", "context": "no_form"}
-{"id": "aq-13", "text": "do you install solar panels", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "unanswered"}}
+{"id": "aq-13", "text": "do you install solar panels", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "unanswered"}, "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'do you install solar panels': other 0.66 against ask_question 0.34 (the topic reads unanswered 1.00), so the request fails as one the line does not handle; the caller hears nomatch_open (what the line can do, a question about service among them) rather than the topic retry, and can ask again", "outcome": {"promptId": "nomatch_open", "verdict": "intent_failed", "form": null}}}
 {"id": "aq-14", "text": "do my tenants get a credit for the outage last week", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "outage_credit"}, "as": "riley"}
 {"id": "aq-15", "text": "I want to dispute a charge", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "bill_dispute"}}
 {"id": "aq-16", "text": "I'd like to cancel my service", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "start_stop_service"}}
 {"id": "aq-17", "text": "I want to start new service at a new home", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "start_stop_service"}}
-{"id": "aq-18", "text": "do you sell solar panels", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "unanswered"}}
+{"id": "aq-18", "text": "do you sell solar panels", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "unanswered"}, "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'do you sell solar panels': other 0.81 against ask_question 0.19 (the topic reads unanswered 1.00), so the request fails as one the line does not handle; the caller hears nomatch_open (what the line can do, a question about service among them) rather than the topic retry, and can ask again", "outcome": {"promptId": "nomatch_open", "verdict": "intent_failed", "form": null}}}
 {"id": "aq-19", "text": "is my gas bill separate", "intent": "ask_question", "context": "no_form", "labels": {"subjectTopic": "unanswered"}}
 {"id": "sq-01", "text": "the outage credit", "intent": "none", "context": "ask_question", "prompted": "subject", "labels": {"subjectTopic": "outage_credit"}}
 {"id": "sq-02", "text": "what happens if I pay after the due date", "intent": "none", "context": "ask_question", "prompted": "subject", "labels": {"subjectTopic": "late_fees"}}
@@ -122,7 +122,7 @@
 {"id": "ft-01", "text": "no thanks", "intent": "none", "context": "offer_transfer", "prompted": "subject", "confirm": "no", "tags": ["offer_transfer"]}
 {"id": "ft-02", "text": "yes, put me through to someone", "intent": "agent", "context": "offer_transfer", "prompted": "subject", "confirm": "yes", "tags": ["offer_transfer"]}
 {"id": "ag-01", "text": "I want to talk to a person", "intent": "agent", "context": "no_form"}
-{"id":"ag-02","text":"agent","intent":"agent","context":"no_form","knownGap":{"reason":"recorded 2026-10-14 (after item 29): the one word \"agent\" at the opening, agent 0.75 and wantsHuman 0.74, but intelligible 0.42 under its 0.45 gate, so the caller hears the open question again (nomatch_open) and can say it again: a coin toss on a single word","outcome":{"decision":"prompt","promptId":"nomatch_open","reason":null,"decidedGate":"intelligible","verdict":"nomatch"}}}
+{"id":"ag-02","text":"agent","intent":"agent","context":"no_form"}
 {"id": "ag-03", "text": "representative", "intent": "agent", "context": "no_form"}
 {"id": "ag-04", "text": "operator", "intent": "agent", "context": "no_form"}
 {"id": "ag-05", "text": "can I talk to someone", "intent": "agent", "context": "no_form"}
@@ -140,7 +140,7 @@
 {"id": "rp-04", "text": "what was that", "intent": "repeat_prompt", "context": "set_up_plan"}
 {"id": "rp-05", "text": "sorry, I missed that", "intent": "repeat_prompt", "context": "no_form"}
 {"id": "rp-06", "text": "could you say the options again", "intent": "repeat_prompt", "context": "no_form"}
-{"id": "rp-07", "text": "pardon", "intent": "repeat_prompt", "context": "check_balance", "knownGap": {"reason": "a bare 'pardon' in a form: repeat_prompt 0.44 against none 0.56 (confusedByPrompt 0.79), so the account question's retry is said instead of a replay; the caller still hears the question again", "outcome": {"decision": "prompt", "promptId": "ask_account_retry", "decidedGate": null, "verdict": "proceed"}}}
+{"id": "rp-07", "text": "pardon", "intent": "repeat_prompt", "context": "check_balance"}
 {"id": "rp-08", "text": "come again", "intent": "repeat_prompt", "context": "no_form"}
 {"id": "dn-01", "text": "that's all", "intent": "done", "context": "anything_else"}
 {"id": "dn-02", "text": "I don't need anything else", "intent": "done", "context": "anything_else"}
@@ -150,17 +150,17 @@
 {"id": "dn-06", "text": "no, that's everything, bye", "intent": "done", "context": "anything_else"}
 {"id": "dn-07", "text": "I'm good, thanks", "intent": "done", "context": "anything_else"}
 {"id": "dn-08", "text": "that's all I needed", "intent": "done", "context": "no_form"}
-{"id": "ot-03", "text": "can I change my mailing address", "intent": "other", "context": "no_form"}
+{"id": "ot-03", "text": "can I change my mailing address", "intent": "other", "context": "no_form", "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'can I change my mailing address': ask_question 0.69 against other 0.31, so the question form opens and its topic reads unanswered 1.00; the caller hears the topic retry (what can be answered, then what would you like to know) rather than nomatch_open, and nothing is looked up or done", "outcome": {"promptId": "ask_subject_retry", "verdict": "route", "form": "ask_question"}}}
 {"id": "ot-05", "text": "what's the weather tomorrow", "intent": "other", "context": "no_form"}
 {"id": "ot-08", "text": "can you sign me up for paperless billing", "intent": "other", "context": "no_form"}
 {"id": "ot-09", "text": "can you mail me a paper copy of last year's statements", "intent": "other", "context": "no_form"}
 {"id": "ot-10", "text": "I'd like to update the phone number on my account", "intent": "other", "context": "no_form"}
 {"id": "ns-01", "text": "Hello", "intent": "none", "context": "no_form"}
 {"id": "ns-02", "text": "Honey, where did you put the keys", "intent": "none", "context": "no_form", "answers": {"addressedToSystem": {"noul": 0.15}}, "tags": ["side_speech"]}
-{"id": "ns-03", "text": "um", "intent": "none", "context": "no_form", "answers": {"intelligible": {"noul": 0.3}}, "tags": ["unintelligible"], "knownGap": {"reason": "a bare 'um': addressedToSystem 0.64 to 0.65, on the 0.65 gate; at 0.64 it is ignored rather than counted as a miss (the no-input wait still re-asks)", "outcome": {"decision": "ignore", "promptId": null, "decidedGate": "addressedToSystem", "verdict": "ignore"}}}
+{"id": "ns-03", "text": "um", "intent": "none", "context": "no_form", "answers": {"intelligible": {"noul": 0.3}}, "tags": ["unintelligible"]}
 {"id": "ns-04", "text": "okay", "intent": "none", "context": "no_form"}
 {"id": "ns-05", "text": "hi there", "intent": "none", "context": "no_form"}
-{"id": "ns-06", "text": "hang on a second", "intent": "none", "context": "no_form", "answers": {"addressedToSystem": {"noul": 0.5}}, "tags": ["hold"]}
-{"id": "ns-07", "text": "hold on, the dog is barking", "intent": "none", "context": "no_form", "answers": {"addressedToSystem": {"noul": 0.2}}, "tags": ["side_speech"]}
+{"id": "ns-06", "text": "hang on a second", "intent": "none", "context": "no_form", "answers": {"addressedToSystem": {"noul": 0.5}}, "tags": ["hold"], "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'hang on a second': addressedToSystem 0.75 over the 0.60 gate (it would pass 0.65 too), then intent none 0.95, so the turn is a miss and the caller hears nomatch_open rather than the line waiting for them; nothing is done", "outcome": {"decision": "prompt", "promptId": "nomatch_open", "decidedGate": "intent", "verdict": "intent_failed"}}}
+{"id": "ns-07", "text": "hold on, the dog is barking", "intent": "none", "context": "no_form", "answers": {"addressedToSystem": {"noul": 0.2}}, "tags": ["side_speech"], "knownGap": {"reason": "recorded on jev-1.16.0 (2026-12-18): 'hold on, the dog is barking': addressedToSystem 0.83 over the 0.60 gate (it would pass 0.65 too), then intent none 0.89, so the side speech is a miss and the caller hears nomatch_open rather than the line waiting for them; nothing is done", "outcome": {"decision": "prompt", "promptId": "nomatch_open", "decidedGate": "intent", "verdict": "intent_failed"}}}
 {"id": "ns-08", "text": "good morning", "intent": "none", "context": "no_form"}
 {"id": "ch-01", "text": "my account number is 55501234", "intent": "none", "context": "no_form", "labels": {"accountGiven": true, "accountSpan": "55501234", "accountComplete": true, "accountIdGiven": true, "accountIdSpan": "55501234", "accountIdComplete": true}}

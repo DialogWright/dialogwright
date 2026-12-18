@@ -8,14 +8,26 @@ export const DEFAULT_THRESHOLDS = {
   // to move on its own, so this is a judgment step like GATE_INTELLIGIBLE's. The trade: "um" scores 0.66, so
   // a filler now gets the open re-ask instead of being ignored, which costs a caller one rung; "Agent" being
   // ignored until the no-input timer is the worse failure.
-  GATE_ADDRESSED: 0.65,
+  // 0.65 → 0.60 on jev-1.16.0 (2026-12-18, docs/designs/2026-12-18-jev-1.16.md): "Agent" alone scores 0.62,
+  // and "um" 0.86 (heard, then refused by GATE_INTELLIGIBLE at 0.01). The clinic's grid peaks at 0.60 (gains
+  // "Agent") next to the stub's cliff at 0.50, which the sweep does not step to on its own; at 0.55 a line
+  // read 0.55 to 0.60 ("ns-04") is answered rather than ignored. Harbor, the secretary and the utility are
+  // unchanged from 0.65 to 0.60. A judgment step, as the one before.
+  GATE_ADDRESSED: 0.6,
   // 0.50 → 0.45: "Agent" alone scored 0.49 on jev-1.13.0; the sweep grid is flat from 0.05 to 0.45 (one
   // outcome better, none worse) and the unbounded-plateau rule declined to move it, so this is a judgment step.
+  // On jev-1.16.0 "Agent" reads 0.90 and the grid is flat from 0.05 to 0.75: unchanged.
   GATE_INTELLIGIBLE: 0.45,
   GATE_COMPLETE: 0.6,
   GATE_WANTS_HUMAN: 0.7,
   INTENT_ROUTE: 0.7,
-  INTENT_IMPLICIT: 0.6,
+  // 0.60 → 0.45 on jev-1.16.0 (2026-12-18, the sweep's own move, plateau 0.40 to 0.50): 1.16 reads a plain
+  // request lower than 1.13 did when it names a detail with it ("My appointment with Dr. Chen",
+  // confirm_appointment 0.51 against none 0.42), so the line asked the caller to confirm what they had just
+  // said. Gains that line in the clinic and its like in Harbor ("cs-14"), loses none in any app. The band
+  // the line confirms in (from INTENT_EXPLICIT to here) is narrower: 1.16's readings are sharper, and a form
+  // reads its request back before anything is done.
+  INTENT_IMPLICIT: 0.45,
   INTENT_EXPLICIT: 0.4,
   INTENT_SWITCH: 0.85,
   // A priority intent (IntentDef.priority): read at this or more, it is acted on this turn, over the

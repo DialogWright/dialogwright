@@ -290,7 +290,9 @@
 1 listOpenings ALLOW {"provider":"patel","date":"2026-09-24"}
     identity pass  Identity strong enough for this action  |  identity.level 0 >= 0
 # corpus fc-19
-1 findAppointment ALLOW {"name":"morgan ellis","dob":"•","provider":"patel"}
+1 findAppointment ALLOW {"name":"morgan ellis","dob":"•","provider":"cheng"}
+    identity pass  Identity strong enough for this action  |  identity.level 0 >= 0
+1 listOpenings ALLOW {"provider":"cheng","date":"2026-09-22"}
     identity pass  Identity strong enough for this action  |  identity.level 0 >= 0
 # corpus fc-20
 1 findAppointment ALLOW {"name":"morgan ellis","dob":"•","provider":"cheng"}
@@ -406,6 +408,8 @@
 1 answerQuestion ALLOW {"topic":"accessibility"}
     identity pass  Identity strong enough for this action  |  identity.level 0 >= 0
 # corpus aq-10
+1 answerQuestion ALLOW {"topic":"accessibility"}
+    identity pass  Identity strong enough for this action  |  identity.level 0 >= 0
 # corpus aq-11
 # corpus aq-12
 1 answerQuestion ALLOW {"topic":"opening_hours"}

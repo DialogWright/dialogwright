@@ -1589,7 +1589,7 @@ default: utility                               # any other number, or none
 
 | Switch | Where | Default | Choose otherwise when |
 |---|---|---|---|
-| `unsureIntent`, an intent's own `unsure` | app.yaml, intents.yaml | `confirm`: a request the model reads at 0.4 to 0.6 is asked about ("Just to check, do you want to ...?") | `no-match` where a wrong guess costs more than a second try: intents that sound alike, or a request that should start only when it is understood plainly |
+| `unsureIntent`, an intent's own `unsure` | app.yaml, intents.yaml | `confirm`: a request the model reads at 0.4 to 0.45 is asked about ("Just to check, do you want to ...?") | `no-match` where a wrong guess costs more than a second try: intents that sound alike, or a request that should start only when it is understood plainly |
 | `changeSlotWithValue` | app.yaml | `set-aside`: at a summary, a no that also gives a slot a new value applies the value and reads the summary again | `decides` where callers often name one detail as wrong and correct another in one breath |
 | `questionAtSummary` | app.yaml | `aside`: at a summary, a knowledge or informational question read at 0.7 or more is answered and the summary asked again, even when the model reads the turn as answering the read-back | `summary` where a question at the read-back should be taken as the read-back's, as the model reads it |
 | `frustration.forms` | app.yaml | every turn: a frustrated caller is acknowledged, then offered a person, then put through, on any task | the paragraph limits it to some tasks ("frustrated about a claim"): name those forms |

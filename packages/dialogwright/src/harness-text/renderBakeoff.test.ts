@@ -132,14 +132,14 @@ describe('render:bakeoff --replay', () => {
     // item 27): every turn and every span answered, 41 tried (the dictation call and its corpus line
     // included), 30 generated, 11 fell back by the drift judge. A change here is a finding: read it, never
     // re-pin it to pass.
-    expect(table).toMatch(/^anthropic:claude-haiku-5-5\s+41\s+30 \(73%\)\s+11 \(27%\)\s+drift 11\s+not measured\s+-\s+\$\d/m);
+    expect(table).toMatch(/^anthropic:claude-haiku-5-5\s+41\s+33 \(80%\)\s+8 \(20%\)\s+drift 8\s+not measured\s+-\s+\$\d/m);
     expect(table).toMatch(/^anthropic:claude-sonnet-5-5\s+-\s+-\s+-\s+not recorded/m);
     // A thinking the model refuses (as the server refuses it at start): that model reported, the run going on.
     expect(table).toMatch(/^anthropic:claude-sonnet-5-5:disabled\s+-\s+-\s+-\s+refused/m);
     expect(table).toContain('anthropic:claude-sonnet-5-5:disabled: refused, nothing asked: thinking disabled is refused by claude-sonnet-5-5: it cannot turn thinking off that way (its way is between-tools)');
     expect(table).toContain('anthropic:claude-sonnet-5-5: not recorded (no src/testing/message/fixtures/recorded/render/claude-sonnet-5-5.jsonl)');
     // By line: the line that fell back, with a wording the drift check refused.
-    expect(table).toMatch(/^ {2}ask_caller\s+11 tried, 1 generated, 10 fell back: drift 10 {2}e\.g\. drift: ".+"$/m);
+    expect(table).toMatch(/^ {2}ask_caller\s+11 tried, 4 generated, 7 fell back: drift 7 {2}e\.g\. drift: ".+"$/m);
     expect(table).toMatch(/^ {2}confirm_take_message\.summary\s+10 tried, 9 generated, 1 fell back: drift 1 {2}e\.g\. drift: ".+"$/m);
     // Nothing was recorded: the cassettes are as committed.
     expect(existsSync(join(RECORDED, 'render', 'claude-sonnet-5-5.jsonl'))).toBe(false);
@@ -150,10 +150,10 @@ describe('render:bakeoff --replay', () => {
     expect(await bakeoffCommand([MESSAGE, '--replay', '--json', '--models', 'anthropic:claude-haiku-5-5'], r.io), r.all()).toBe(0);
     expect(r.out).toHaveLength(1);
     const report = JSON.parse(r.out[0]!) as BakeoffReport;
-    expect(report).toMatchObject({ app: 'message', decisionModel: 'jev-1.13.0', replay: true, budgetMs: { voice: 900, chat: 1500 } });
+    expect(report).toMatchObject({ app: 'message', decisionModel: 'jev-1.16.0', replay: true, budgetMs: { voice: 900, chat: 1500 } });
     // The committed recording (see above; the maintainer recorded the fixture again after live findings
     // item 28, 2026-10-14, so every turn is answered, the text slot's `changed` question included).
-    expect(report.models[0]).toMatchObject({ status: 'ran', tried: 41, generated: 30, fellBack: { drift: 11 }, untried: 7, wording: { measured: 0, p50: null }, decisionMisses: { turns: 0, checks: 0 } });
+    expect(report.models[0]).toMatchObject({ status: 'ran', tried: 41, generated: 33, fellBack: { drift: 8 }, untried: 7, wording: { measured: 0, p50: null }, decisionMisses: { turns: 0, checks: 0 } });
     expect(report.models[0]!.byLine).toBeUndefined();
   });
 });
@@ -189,8 +189,8 @@ describe('render:bakeoff, recording (fake providers)', () => {
     expect(existsSync(join(dir, 'render', 'vendor__small.jsonl'))).toBe(true);
     expect(existsSync(join(dir, 'render', 'claude-missing.jsonl'))).toBe(false);
     // The drift checks of each model's wordings are kept beside its cassette; the app's own recording is only read.
-    expect(existsSync(join(dir, 'render', 'checks', 'claude-test-5-5', 'jev-1.13.0.jsonl'))).toBe(true);
-    expect(readFileSync(join(dir, 'jev-1.13.0.jsonl'), 'utf8')).toBe(readFileSync(join(RECORDED, 'jev-1.13.0.jsonl'), 'utf8'));
+    expect(existsSync(join(dir, 'render', 'checks', 'claude-test-5-5', 'jev-1.16.0.jsonl'))).toBe(true);
+    expect(readFileSync(join(dir, 'jev-1.16.0.jsonl'), 'utf8')).toBe(readFileSync(join(RECORDED, 'jev-1.16.0.jsonl'), 'utf8'));
     expect(table).toMatch(/^anthropic:claude-test-5-5\s+.*\s\d+ \/ \d+\s+0 of 13\s+\$\d/m);
     // The Markdown page: the same table.
     const page = readFileSync(out, 'utf8');
@@ -365,7 +365,7 @@ describe('render:bakeoff, what a run counts and when it stops', () => {
   it('the decision model failing out stops the comparison, the models before it still tabled', async () => {
     const dir = recordedCopy();
     // No recording of the decision model: every turn asks it, and it fails once the first model has run.
-    rmSync(join(dir, 'jev-1.13.0.jsonl'));
+    rmSync(join(dir, 'jev-1.16.0.jsonl'));
     const stub = stubDecision();
     let failing = false;
     const flaky = { ask: (req: Parameters<HeuristicStubClient['ask']>[0]) => (failing ? Promise.reject(new JevClientError('the decision model is down')) : stub.ask(req)) };

@@ -641,6 +641,22 @@
       "transfer": {
         "target": "STUDIO_MAIN_LINE"
       }
+    },
+    "knownGap": {
+      "reason": "jev-1.16.0 (2026-12-18): \"I'm not sure who it should go to\", the first time, fills recipient anyone 0.61 over the 0.55 bar (jev-1.13.0: none 0.93), \"anyone at the studio\" being one of the choices just offered, so the message is for anyone and the next two are misses at the name question: the caller hears \"Sorry, what name should I give?\" twice, not the max-attempts handoff to the main line; a message for anyone, read back before it goes, is safe; the owner's to accept",
+      "outcome": {
+        "decision": "prompt",
+        "promptId": "ask_caller_retry",
+        "reason": null,
+        "slots": {
+          "recipient": "anyone",
+          "caller": null,
+          "phone": null,
+          "message": null,
+          "reachHow": null,
+          "leaveMessage": null
+        }
+      }
     }
   },
   {
@@ -662,6 +678,12 @@
       "form": "take_message",
       "slots": {
         "recipient": "anyone"
+      }
+    },
+    "knownGap": {
+      "reason": "jev-1.16.0 (2026-12-18): \"I'm not sure who it should go to\" fills recipient anyone 0.61 over the 0.55 bar (jev-1.13.0: none 0.93), so the name question comes a turn early, and \"anyone, I don't mind\" at it is a miss: the caller hears \"Sorry, what name should I give?\" in place of \"And who's calling, please?\", the message for anyone as expected; safe, the owner's to accept",
+      "outcome": {
+        "promptId": "ask_caller_retry"
       }
     }
   },

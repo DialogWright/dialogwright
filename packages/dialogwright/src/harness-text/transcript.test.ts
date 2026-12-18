@@ -121,7 +121,7 @@ describe('the regression transcript', () => {
     const gates = lines.indexOf('  gates  (each reading, the bar it was held to, and what it led to; <== decided the turn)');
     expect(gates).toBeGreaterThan(0);
     const rows = lines.slice(gates + 1);
-    expect(rows.find((l) => l.trimStart().startsWith('addressedToSystem '))).toMatch(/ \d\.\d\d {2}bar 0\.65 GATE_ADDRESSED +pass {2}pass$/);
+    expect(rows.find((l) => l.trimStart().startsWith('addressedToSystem '))).toMatch(/ \d\.\d\d {2}bar 0\.60 GATE_ADDRESSED +pass {2}pass$/);
     expect(rows.find((l) => l.trimStart().startsWith('intent '))).toMatch(/bar 0\.40 INTENT_EXPLICIT +pass {2}route:track_parcel {2}<==$/);
     expect(rows.find((l) => l.trimStart().startsWith('rephrasingLastTurn '))).toMatch(/bar {4}- +info {2}info$/);
     // The same questions again in this transcript: named on one line.

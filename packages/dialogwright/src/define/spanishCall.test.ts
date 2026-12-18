@@ -118,7 +118,7 @@ describe('the intents\' labels in Spanish (locale/es/intents.yaml)', () => {
 
   it('confirms an unsure reading with the Spanish label, and the model is still told the label it reads, in English', () => {
     const t = tc();
-    const unsure = say(started('es'), 'algo de una reserva', { intent: choice({ check_hold: 0.5, none: 0.5 }) }, t).turn;
+    const unsure = say(started('es'), 'algo de una reserva', { intent: choice({ check_hold: 0.42, none: 0.3, other: 0.28 }) }, t).turn;
     expect(heard(unsure)).toBe('Para confirmar, ¿quiere revisar una reserva? Sí o no.');
     expect(plan(unsure.session, speechEvent('sí', true, 'es-US'), t).turnState!.pendingConfirmation).toEqual({ target: 'intent', value: 'check a hold' });
   });
@@ -131,7 +131,7 @@ describe('the intents\' labels in Spanish (locale/es/intents.yaml)', () => {
   });
 
   it('keeps the English labels in an English call', () => {
-    const english = resolve(started().session, speechEvent('something about a hold', true, 'en-US'), { ...BASE, intent: choice({ check_hold: 0.5, none: 0.5 }) }, tc());
+    const english = resolve(started().session, speechEvent('something about a hold', true, 'en-US'), { ...BASE, intent: choice({ check_hold: 0.42, none: 0.3, other: 0.28 }) }, tc());
     expect(spokenText(libraryApp, english.decision, english.session.locale)).toBe('Just to check, do you want to check a hold? Yes or no.');
   });
 });
@@ -215,7 +215,7 @@ describe('switching language mid-call (an informational intent with locale:)', (
     expect(key.session.locale).toBe('es');
     expect(key.actions[0]).toEqual({ type: 'set_language', tts: 'es', transcription: 'es' });
 
-    const unsure = say(start, 'maybe Spanish', { intent: choice({ spanish: 0.5, none: 0.5 }) }, t).turn;
+    const unsure = say(start, 'maybe Spanish', { intent: choice({ spanish: 0.42, none: 0.3, other: 0.28 }) }, t).turn;
     expect(unsure.session.locale).toBe('en-US');
     const said = (r: TurnResult): string => spokenText(plain, r.decision, r.session.locale);
     expect(said(unsure)).toBe('Just to check, do you want to continue in Spanish? Yes or no.');
@@ -391,7 +391,7 @@ describe('the keypad menu from the greeting (intents.yaml menuListens, a menu en
     expect(done.session.lastPromptId).toBe('anything_else');
     expect(lines(key(done, '9'))).toEqual(SWITCHED);
 
-    const unsure = say(start, 'maybe a hold', { intent: choice({ check_hold: 0.5, none: 0.5 }) }, t).turn;
+    const unsure = say(start, 'maybe a hold', { intent: choice({ check_hold: 0.42, none: 0.3, other: 0.28 }) }, t).turn;
     expect(unsure.session.pendingConfirmation?.target).toBe('intent');
     ignored(unsure, key(unsure, '9'));
   });

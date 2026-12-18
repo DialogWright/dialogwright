@@ -105,6 +105,8 @@ describe('chooseMove', () => {
 });
 
 describe('coordinateDescent', () => {
+  // A start of its own, off both optima, whatever the engine's defaults are.
+  const START = { ...DEFAULT_THRESHOLDS, GATE_ADDRESSED: 0.65 };
   // Two unconstrained thresholds with optima at 0.5 and 0.6. Dividing the distance by 3 before
   // rounding makes each best score a five-point plateau, so the plateau-center rule lands
   // exactly on the optimum rather than refusing a one-point cliff.
@@ -119,7 +121,7 @@ describe('coordinateDescent', () => {
 
   it('applies moves in order across passes until nothing changes', async () => {
     const calls: string[] = [];
-    const r = await coordinateDescent(peak, ['GATE_ADDRESSED', 'MENU_NUMBER'], { ...DEFAULT_THRESHOLDS }, 5, (name) => calls.push(name));
+    const r = await coordinateDescent(peak, ['GATE_ADDRESSED', 'MENU_NUMBER'], START, 5, (name) => calls.push(name));
     expect(r.final.GATE_ADDRESSED).toBeCloseTo(0.5);
     expect(r.final.MENU_NUMBER).toBeCloseTo(0.6);
     expect(r.moves.map((m) => [m.name, m.reason, m.pass])).toEqual([['GATE_ADDRESSED', 'primary', 1], ['MENU_NUMBER', 'center', 1]]);
@@ -132,14 +134,14 @@ describe('coordinateDescent', () => {
   it('evaluates each distinct candidate once and counts them', async () => {
     const seen: string[] = [];
     const counted = async (t: Thresholds) => { seen.push(JSON.stringify(t)); return peak(t); };
-    const r = await coordinateDescent(counted, ['GATE_ADDRESSED'], { ...DEFAULT_THRESHOLDS }, 5, undefined);
+    const r = await coordinateDescent(counted, ['GATE_ADDRESSED'], START, 5, undefined);
     expect(r.passes).toBeGreaterThan(1);                  // a second pass re-asks the whole grid
     expect(new Set(seen).size).toBe(seen.length);         // yet nothing was evaluated twice
     expect(r.evaluations).toBe(seen.length);
   });
 
   it('reports a descent cut short by maxPasses as not converged', async () => {
-    const r = await coordinateDescent(peak, ['GATE_ADDRESSED', 'MENU_NUMBER'], { ...DEFAULT_THRESHOLDS }, 1, undefined);
+    const r = await coordinateDescent(peak, ['GATE_ADDRESSED', 'MENU_NUMBER'], START, 1, undefined);
     expect(r.passes).toBe(1);
     expect(r.converged).toBe(false);
   });

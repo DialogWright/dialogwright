@@ -7,7 +7,7 @@ import {
 } from './types';
 
 /** Pinned: aliases move between releases and thresholds are calibrated per version. */
-export const JEV_MODEL = 'jev-1.13.0';
+export const JEV_MODEL = 'jev-1.16.0';
 
 /**
  * How long a connection to the model may sit idle before it is closed. Node's own fetch closes a

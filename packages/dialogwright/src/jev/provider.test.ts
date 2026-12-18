@@ -23,7 +23,7 @@ describe('resolveJevProvider', () => {
     expect(resolveJevProvider({ TYPESAFE_API_KEY: KEY })).toEqual({
       provider: 'typesafe', baseURL: 'https://api.typesafe.ai', model: JEV_MODEL, apiKey: KEY, keyVar: 'TYPESAFE_API_KEY', official: true,
     });
-    expect(JEV_MODEL).toBe('jev-1.13.0');
+    expect(JEV_MODEL).toBe('jev-1.16.0');
   });
 
   it('knows OpenRouter and the Vercel AI Gateway, each with its own key variable and model id', () => {
@@ -31,7 +31,7 @@ describe('resolveJevProvider', () => {
       provider: 'openrouter', baseURL: 'https://openrouter.ai/api', model: 'typesafe/jev-1.13', apiKey: KEY, keyVar: 'OPENROUTER_API_KEY', official: true,
     });
     expect(resolveJevProvider({ JEV_PROVIDER: 'vercel', AI_GATEWAY_API_KEY: KEY })).toEqual({
-      provider: 'vercel', baseURL: 'https://ai-gateway.vercel.sh/typesafe', model: 'typesafe-ai/jev', apiKey: KEY, keyVar: 'AI_GATEWAY_API_KEY', official: true,
+      provider: 'vercel', baseURL: 'https://ai-gateway.vercel.sh/typesafe', model: 'typesafe-ai/jev-1.16.0', apiKey: KEY, keyVar: 'AI_GATEWAY_API_KEY', official: true,
     });
   });
 
@@ -104,7 +104,7 @@ describe('resolveJevProvider', () => {
 
 describe('cassetteFileName', () => {
   it('is the pinned model\'s existing file by default', () => {
-    expect(cassetteFileName(resolveJevProvider({}, { needKey: false }).model)).toBe('jev-1.13.0.jsonl');
+    expect(cassetteFileName(resolveJevProvider({}, { needKey: false }).model)).toBe('jev-1.16.0.jsonl');
   });
 
   it('makes a slashed or otherwise unsafe model id safe to name a file', () => {
@@ -121,7 +121,7 @@ describe('modelLines', () => {
   const custom = resolveJevProvider({ JEV_PROVIDER: 'custom', JEV_BASE_URL: 'http://127.0.0.1:8080', JEV_MODEL: 'open-jev-7b', JEV_API_KEY: KEY });
 
   it('names the provider and model, and never the key', () => {
-    expect(modelLines(official)).toEqual(['model jev-1.13.0 from typesafe (https://api.typesafe.ai)']);
+    expect(modelLines(official)).toEqual(['model jev-1.16.0 from typesafe (https://api.typesafe.ai)']);
     for (const l of [...modelLines(official), ...modelLines(custom)]) expect(l).not.toContain(KEY);
   });
 

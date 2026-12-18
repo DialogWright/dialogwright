@@ -2158,6 +2158,7 @@
   },
   {
     "id": "slot-nearest-opening",
+    "cosmeticDrift": true,
     "steps": [
       {
         "say": "I need to reschedule my appointment, it's with Dr. Chen sometime next week"

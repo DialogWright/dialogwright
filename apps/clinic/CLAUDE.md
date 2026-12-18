@@ -26,7 +26,7 @@ pnpm --filter @dialogwright/example-clinic cli --client heuristic --today 2026-0
 
 ## Before committing
 
-Run `pnpm check`, the clinic's typecheck and tests, `regress` (expects `no changes`) and `regress --client recorded` (expects exit 0, no cassette misses, and the six known gaps), then the root checks (`pnpm verify` and the testkit's regression). A change to the words in the YAML (a criterion, a label, a line, a question a slot sends) re-keys the cassette, so the replay then reports cassette misses until the cassette is recorded again; that is a finding to raise, not something to paper over.
+Run `pnpm check`, the clinic's typecheck and tests, `regress` (expects `no changes`) and `regress --client recorded` (expects exit 0, no cassette misses, and the seven known gaps), then the root checks (`pnpm verify` and the testkit's regression). A change to the words in the YAML (a criterion, a label, a line, a question a slot sends) re-keys the cassette, so the replay then reports cassette misses until the cassette is recorded again; that is a finding to raise, not something to paper over.
 
 - Never regenerate the baseline (`regress --update`) or a snapshot to make something pass: a changed output is a finding to explain.
 - Never run `regress --client record`: recording calls a paid API and is a deliberate step for the owner of the app.

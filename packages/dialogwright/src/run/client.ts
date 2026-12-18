@@ -42,7 +42,7 @@ export function modelHeader(kind: ClientKind, provider: JevProvider | null): str
 /**
  * One cassette per model: a model bump, or another provider's model, gets a fresh file, and never
  * touches the pinned one. Left out, the model is the resolved provider's (jev/provider.ts), which
- * with nothing set is the pinned JEV_MODEL's `jev-1.13.0.jsonl`.
+ * with nothing set is the pinned JEV_MODEL's `jev-1.16.0.jsonl`.
  */
 export function cassettePath(model: string = resolveJevProvider(process.env, { needKey: false }).model): string {
   return `${recordedDir()}/${cassetteFileName(model)}`;

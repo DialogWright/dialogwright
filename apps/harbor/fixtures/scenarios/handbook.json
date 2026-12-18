@@ -97,19 +97,6 @@
       "promptId": "anything_else",
       "principalLevel": 1,
       "gate": "searchPolicy:ALLOW"
-    },
-    "knownGap": {
-      "reason": "the section on the explanation of benefits read under KB_SECTION_ANSWERS (0.55) on the question (corpus hb-10), so the caller hears the not-found reply",
-      "outcome": {
-        "promptId": "ask_coverageTopic",
-        "acks": [
-          "identity_verified",
-          "kb_not_found",
-          "kb_guide"
-        ],
-        "form": "coverage",
-        "gate": "getCoverage:ALLOW"
-      }
     }
   },
   {

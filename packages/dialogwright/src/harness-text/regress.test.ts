@@ -62,7 +62,7 @@ describe('regress --json', () => {
     const r = regress(['--client', 'recorded', '--corpus', 'tk-01', '--json']);
     expect(r.code).toBe(1);
     expect(() => JSON.parse(r.stdout)).not.toThrow();
-    expect(r.stderr).toContain('model jev-1.13.0 from typesafe, replayed from its cassette');
+    expect(r.stderr).toContain('model jev-1.16.0 from typesafe, replayed from its cassette');
     expect(r.stderr).toMatch(/tk-01: the client did not answer a turn \(cassette miss/);
   });
 });

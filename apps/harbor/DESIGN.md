@@ -235,12 +235,20 @@ The model that words them is the secretary's (style.yaml `model: openrouter, goo
 | A claim named by what it was for after another claim's status | The claim list the record slot matches was cleared when a form closed (`facts.onFormClosed`), so "what about my physical therapy claim" at "anything else?" found no records and asked "Which claim?" (the maintainer's live call, 2026-10-17) | The list is kept for the call once listed and brought up to date when the call files a claim (`completeReport`); the corpus seed at "anything else?" makes the form's entry call (`listClaims`) | none |
 | A miss at the description's question | With `commands: ignore` (the default for a `text` slot without `pick`) whatever is said there is the description | No miss line in the corpus for `lossDescription` (corpus.md asks for one for every slot) | none |
 
-**Corpus lines the real model reads otherwise** (`knownGap`, as tagged now: the first two recordings, jev-1.13.0, 2026-10-16, with the tags the second recording and the 2026-10-16 decisions took off removed; each reason in `fixtures/corpus.jsonl` carries the numbers). A stub run still holds each to its label. A line marked "reworded" should read as labelled on the next recording, and lose its tag then.
+**Corpus lines the real model reads otherwise** (`knownGap`, as tagged now: after Recording 23, jev-1.16.0, 2026-12-18; each reason in `fixtures/corpus.jsonl` carries the numbers). A stub run still holds each to its label. A line marked "reworded" should read as labelled on the next recording, and lose its tag then.
 
 | Line | What the caller says | What the caller hears instead | Whose |
 |---|---|---|---|
-| cs-14 | "claim" | "you'd like to check on a claim. Is that right?": one more yes or no | the model's (a single word) |
-| lt-07 | "they admitted me overnight", at the kind-of-loss question | the description question is skipped (the words kept as the description too); the date is asked next, nothing filed without a yes | the model's (Recording 2) |
+| tp-05 | "i just want to know what i'm covered for", at the coverage question | the coverage question again, not the not-found reply and the guide | the model's (Recording 23) |
+| tp-07 | "no, i meant my tooth", at the coverage question | the coverage question again; the member names the topic once more | the model's (Recording 23) |
+| lt-04 | "i got hurt", at the kind-of-loss question | the retry with the three kinds | the model's (Recording 23) |
+| cr-06 | "yes, but it was on friday", at the read-back | the read-back again with the new day, as on the label, reached by a no rather than a yes the gate refused; nothing filed | the model's (Recording 23) |
+| db-22 | "august two one eighty four", at the date of birth | asked again; the member may key it | the model's (Recording 5) |
+| fr-10 | "is it really not gonna determine that i'm frustrated?", at "anything else?" | the acknowledgement and what the line can do, not the miss line | the model's (Recording 23) |
+| hb-02, hb-06 | "do you have a mobile app"; "i lost my insurance card, how do i get a new one" | the answer worded from two approved sections (the app's and the ID card's), not one | the model's (Recording 23) |
+| hb-14 | "if i cancel will my open claim still be paid" | the claim status form, after verification: their own claims, not the section on cancelling | the model's (Recording 17; to claim status since Recording 23) |
+
+Two scripted calls carry a `knownGap` for the owner to accept (Recording 23): `report-yes-but-friday` (the same read-back as the baseline, by a no rather than a yes the gate refused) and `frustration-high-then-mild-at-the-greeting` (the third turn reads as asking what the line can do, so the keypad menu is not offered yet).
 
 ## Baseline edits
 
@@ -619,6 +627,18 @@ No model measured is as fast as Mercury; Ember was the fastest of the rest. A li
 
 - Generated lines: 24 tried, 21 said generated, 3 fell back, all `drift` (before: 20 and 4). The three are one wording, of the filing deadline (cr-09, and the scripted calls `report-aside-at-summary` and `report-aside-then-filed`): it leaves out what the member needs to file and is refused at the judge's 0.3, so the passage is said.
 - Wording time, from the bake-off's recording: p50 352 ms, p95 831 ms; none of the 19 over the 900 ms call budget.
+
+### Recording 23: jev-1.16.0, 2026-12-18, the decision model moved to its long-term-support version
+
+The engine pins jev-1.16.0, the decision model's long-term-support version, in place of jev-1.13.0, and two of its bars moved with it (`GATE_ADDRESSED` 0.65 to 0.60, `INTENT_IMPLICIT` 0.60 to 0.45). Harbor was recorded again (`fixtures/recorded/jev-1.16.0.jsonl`, 674 requests). Replayed before the triage: `to triage: 8 untagged corpus differences, 1 failing scripted call, 1 passing scripted call that differs from the baseline, 0 cassette misses`. No label, baseline or line changed.
+
+- **Tags off** (`knownGap now matches`): cs-14 ("claim", now read as asked), lt-07 ("they admitted me overnight"), hb-10 and `handbook-explanation-of-benefits` (the explanation of benefits answered), `claim-then-another-by-description` (the physical therapy claim found by what it was for).
+- **New corpus tags** (bucket 2, each safe, nothing filed or looked up that should not be): tp-05 (none 0.51 against unanswered 0.47: the coverage question again), tp-07 (none 0.43 against dental_injury 0.41: the coverage question again), lt-04 (none 0.58 against accident_injury 0.42: the retry), cr-06 (confirmsNo 0.99: the read-back again with Friday, as the label's refused yes gave), fr-10 (capabilities 0.66, frustration high 0.62: the acknowledgement and what the line can do), hb-02 and hb-06 (a second approved section over the bar: the answer worded from both).
+- **hb-14's tag moved**: claim_status 0.82 against coverage 0.18 (0.44 against 0.56 before), so "if i cancel will my open claim still be paid" goes to the claim status form after verification, no longer asked which they meant. The owner's call whether to reword the coverage criteria for it (a re-record).
+- **Two scripted calls tagged, for the owner to accept**: `frustration-high-then-mild-at-the-greeting` (its third turn, fr-10's words, reads capabilities 0.66, so the caller hears what the line can do and the keypad menu is not offered yet) and `report-yes-but-friday` (cr-06's words: the read-back rejected, so no filing is tried and the last gate is getCoverage ALLOW, where the baseline's was createClaim BLOCK; the caller hears the same read-back). `cosmeticDrift` does not cover the second: it allows `decidedGate` and `verdict`, not the last tool `gate`.
+- **One render cassette miss**: `handbook-id-card`, turn 3, `kb_documents_answer`: the card's question now holds two sections (as hb-06), a request the render cassette lacks, so the opening of the ID card's section is said fixed. Not recorded; the next render recording takes it.
+
+Replay: `to triage: 0 untagged corpus differences, 0 failing scripted calls, 0 passing scripted calls that differ from the baseline, 0 cassette misses`.
 
 ## Final checklist
 

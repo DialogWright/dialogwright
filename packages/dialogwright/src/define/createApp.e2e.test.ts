@@ -120,7 +120,7 @@ describe('a scaffolded app, end to end', () => {
     // request misses and it writes nothing.
     const trim = nodeRun(app, tool('tsx', 'dist', 'cli.mjs'), ['src/cassetteTrim.ts']);
     expect(trim.code, trim.stdout + trim.stderr).toBe(1);
-    expect(trim.stderr).toMatch(/jev-1\.13\.0\.jsonl: \d+ requests missed; re-record the cassette .* Nothing written\./);
+    expect(trim.stderr).toMatch(/jev-1\.16\.0\.jsonl: \d+ requests missed; re-record the cassette .* Nothing written\./);
     expect(existsSync(join(app, 'fixtures', 'recorded'))).toBe(false);
   }, 240_000);
 });

@@ -106,13 +106,13 @@ set -a && source apps/clinic/.env && set +a
 pnpm --filter @dialogwright/example-clinic regress --client record --threshold JEV_TIMEOUT_MS=15000
 ```
 
-It appends each answer to `apps/clinic/fixtures/recorded/jev-1.13.0.jsonl` as it goes (one file per model, named after it: another provider's model records its own file and never touches this one), and aborts after three consecutive client errors. The run's diff against the stub baseline will show where the real model differs from the labels; that is expected, and it never rewrites the baseline. Then check the replay offline, with the key unset:
+It appends each answer to `apps/clinic/fixtures/recorded/jev-1.16.0.jsonl` as it goes (one file per model, named after it: another provider's model records its own file and never touches this one), and aborts after three consecutive client errors. The run's diff against the stub baseline will show where the real model differs from the labels; that is expected, and it never rewrites the baseline. Then check the replay offline, with the key unset:
 
 ```sh
 pnpm --filter @dialogwright/example-clinic regress --client recorded
 ```
 
-Commit `apps/clinic/fixtures/recorded/jev-1.13.0.jsonl`. It holds only the clinic's fictional corpus text and the model's answers to it. Until a cassette exists, `--client recorded` reports every turn as a cassette miss (a failed turn, a nonzero exit), and writes nothing.
+Commit `apps/clinic/fixtures/recorded/jev-1.16.0.jsonl`. It holds only the clinic's fictional corpus text and the model's answers to it. Until a cassette exists, `--client recorded` reports every turn as a cassette miss (a failed turn, a nonzero exit), and writes nothing.
 
 The committed cassette is in the repository, and CI replays it offline with no secrets (`pnpm --filter @dialogwright/example-clinic regress --client recorded`, the last step of `.github/workflows/ci.yml`). The replay must exit 0: no cassette misses, every scripted call passing its expectation, and no difference from the baseline other than the allowed ones below.
 
