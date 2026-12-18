@@ -4,7 +4,7 @@ Pull requests are welcome. Thank you for helping.
 
 ## Build and test
 
-Node 22.19 or later and pnpm are required. Record cassettes under the major in `.nvmrc` (22): the Unicode tables behind the engine's text handling come with Node and can change between majors, which changes a recorded request's text (see the authoring guide's fixtures).
+Node 22.19 or later and pnpm are required. Record cassettes under the major in `.nvmrc` (24, since the move to Jev 1.16 on 2026-12-18; 22 is still supported and CI replays on it): the Unicode tables behind the engine's text handling come with Node and can change between majors, which changes a recorded request's text (see the authoring guide's fixtures).
 
 ```sh
 pnpm install
