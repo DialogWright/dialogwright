@@ -233,6 +233,8 @@ export function converseChatRuntime(deps: ConverseChatDeps): ChatRuntime {
     ...(deps.consentStore !== undefined ? { consentStore: deps.consentStore } : {}),
     // The app's recall, asked on the start turn where the chat has a number (chat.callerNumberFromContext).
     ...(app.recall !== undefined ? { recall: app.recall } : {}),
+    // The app's own opening hours, asked on every turn.
+    ...(app.hours !== undefined ? { hours: app.hours } : {}),
     log: (line) => log(`chat ${line}`),
   });
 

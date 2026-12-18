@@ -23,7 +23,7 @@ import { costUsd } from './model/price';
 import { CALLER, confirmedFields, NO_LOOKUPS } from './policy';
 import { followOnsOf, systemPrompt, toolsOf, transferOffered, type UnclearTurn } from './prompt';
 import { SentenceBuffer } from './sentences';
-import { businessZone, openAt, type ConverseState, type JourneyState, type UnheardReadBack } from './state';
+import { businessWithHours, businessZone, openAt, type ConverseHoursFn, type ConverseState, type JourneyState, type UnheardReadBack } from './state';
 import { recordedArgs, saidPairs, scrubOf, type ConverseToolOutcome, type ConverseTraceRecord } from './trace';
 import { askRecall, fillReturning, RECALL_TIMEOUT_MS, type CallerRecall, type CallerRecallFn } from './recall';
 
@@ -162,8 +162,23 @@ export interface ConverseDeps {
   recall?: CallerRecallFn;
   /** How long the recall may take before the greeting is said without it; absent, RECALL_TIMEOUT_MS. */
   recallTimeoutMs?: number;
-  /** Where a line about the call goes on the server (a recall that failed or was late); absent, nowhere. */
+  /**
+   * The app's own opening hours (ConverseApp.hours): asked once at the start of every turn, before anything reads the
+   * hours; valid ones replace agent.yaml's `business.open` for that turn (whether the business is open, the model's
+   * words of it, the after-hours greeting, transfer_call). Null, or hours that throw or are not valid (logged), keep
+   * agent.yaml's. Absent: agent.yaml's always.
+   */
+  hours?: ConverseHoursFn;
+  /** Where a line about the call goes on the server (a recall that failed or was late, the app's hours refused); absent, nowhere. */
   log?: (line: string) => void;
+}
+
+/** The turn's deps with the app's own hours (deps.hours) in its business, where it gives valid ones; a refusal logged. */
+function turnBusiness(deps: ConverseDeps, callId: string): ConverseDeps {
+  if (deps.hours === undefined) return deps;
+  const { business, problem } = businessWithHours(deps.business, deps.hours);
+  if (problem !== undefined) deps.log?.(`${callId}: ${problem}; agent.yaml's business.open kept`);
+  return business === deps.business ? deps : { ...deps, business };
 }
 
 /**
@@ -2367,9 +2382,10 @@ function applyHeard(st: ConverseState, heard: Heard): void {
  * says no recovery line and does not end the call, and the state keeps what was said (the trace's
  * `interrupted`). An abort after the turn has ended changes nothing.
  */
-export async function converseTurn(s: ConverseState, input: Input, deps: ConverseDeps, out: Out, signal?: AbortSignal): Promise<ConverseState> {
+export async function converseTurn(s: ConverseState, input: Input, given: ConverseDeps, out: Out, signal?: AbortSignal): Promise<ConverseState> {
   if (s.ended !== undefined) return s;
   const st = structuredClone(s);
+  const deps = turnBusiness(given, st.callId);
   const now = deps.now();
   const t: Turn = {
     st,

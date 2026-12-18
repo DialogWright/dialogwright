@@ -225,11 +225,12 @@ function claimsJev(claims: { contradicted: number; notDone: number; gap: number 
 }
 
 /** A chat on the fixture app, opened (the greeting said), with the model's side `turns` and a decision model reading replies as `claims`. */
-async function chat(turns: ModelEvent[][], claims: { contradicted: number; notDone: number; gap: number }, lateMs = 0, extra: { onClaimsRead?: Parameters<typeof converseChatRuntime>[0]['onClaimsRead']; log?: (l: string) => void; appending?: (row: AuditDraft, rows: readonly AuditDraft[]) => void; tracing?: (r: ConverseTraceRecord) => void; recall?: ConverseApp['recall'] } = {}) {
+async function chat(turns: ModelEvent[][], claims: { contradicted: number; notDone: number; gap: number }, lateMs = 0, extra: { onClaimsRead?: Parameters<typeof converseChatRuntime>[0]['onClaimsRead']; log?: (l: string) => void; appending?: (row: AuditDraft, rows: readonly AuditDraft[]) => void; tracing?: (r: ConverseTraceRecord) => void; recall?: ConverseApp['recall']; hours?: ConverseApp['hours'] } = {}) {
   const t = fakeIo('chat-9');
   const jev = claimsJev(claims, t.says, lateMs);
   const { app: made } = converseFixture(() => new Date('2030-01-14T15:00:00Z'));
-  const app = extra.recall === undefined ? made : { ...made, recall: extra.recall };
+  const recalled = extra.recall === undefined ? made : { ...made, recall: extra.recall };
+  const app = extra.hours === undefined ? recalled : { ...recalled, hours: extra.hours };
   const traced: unknown[] = [];
   /** The audit's rows, in order. */
   const rows: AuditDraft[] = [];
@@ -260,6 +261,15 @@ describe('converseChatRuntime: a returning caller', () => {
     const c = await chat([], { contradicted: 0.1, notDone: 0.1, gap: 0.1 }, 0, { log: (l) => void logged.push(l), recall: async () => { throw new Error('records down'); } });
     expect(logged).toEqual(["chat chat-9: the app's recall failed: records down; going on without it"]);
     expect(c.traced[0]).toMatchObject({ recallFailed: 'error' });
+  });
+});
+
+describe('converseChatRuntime: the app\'s own hours', () => {
+  it('are passed to the turn: asked, and closed by them', async () => {
+    const hours = vi.fn(() => ({ weekly: {} }));
+    const c = await chat([], { contradicted: 0.1, notDone: 0.1, gap: 0.1 }, 0, { hours });
+    expect(hours).toHaveBeenCalledTimes(1);
+    expect(c.traced[0]).toMatchObject({ open: false });
   });
 });
 

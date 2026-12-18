@@ -16,7 +16,7 @@ import type { CompiledPolicy } from '../gate/compiled';
 import { envVariableOf } from '../core/app/envReference';
 import { fakeCalendar, type Calendar, type Slot } from './sources/calendar';
 import { GOOGLE_CALENDAR_KEY_FILE, googleCalendar } from './sources/googleCalendar';
-import { businessZone } from './state';
+import { businessZone, type ConverseHoursFn } from './state';
 import type { CallerRecallFn } from './recall';
 import type { ToolImpl } from './turn';
 
@@ -52,6 +52,14 @@ export interface ConverseApp {
    * decides who counts as recent, what is remembered and when a number is forgotten. Absent: nothing is asked.
    */
   recall?: CallerRecallFn;
+  /**
+   * The app's own opening hours (an owner's weekly hours and days off, kept where the app's code reads them): asked at the
+   * start of every turn, synchronously; valid ones (in agent.yaml's `business.open` shape, checked as it is, in the
+   * business's zone) replace agent.yaml's `business.open` for that turn: whether the business is open, what the model is
+   * told of it, the after-hours greeting and transfer_call. Null keeps agent.yaml's; hours that throw or are not valid keep
+   * agent.yaml's and are logged. Absent: agent.yaml's always.
+   */
+  hours?: ConverseHoursFn;
   /**
    * The app made again, with state of its own (its systems, its calendar), where its code keeps any: a test
    * harness starts each simulated call on one (pnpm eval), so no call sees what another booked. Absent, the
@@ -173,7 +181,7 @@ function readAppYaml(dir: string): AppYaml {
  * code for no action, and what the business's gate cannot hold (policyOf); agent.yaml's own check already
  * refuses a follow-on that takes a param its parent has not.
  */
-export function defineConverseApp(dir: string, code: { tools: Record<string, ToolImpl>; pages?: AppRoutes | ConversePagesFactory; onText?: App['onText']; recall?: CallerRecallFn; fresh?: () => ConverseApp }): ConverseApp {
+export function defineConverseApp(dir: string, code: { tools: Record<string, ToolImpl>; pages?: AppRoutes | ConversePagesFactory; onText?: App['onText']; recall?: CallerRecallFn; hours?: ConverseHoursFn; fresh?: () => ConverseApp }): ConverseApp {
   const yaml = readAppYaml(dir);
   const business = readAgentBusiness(dir);
   const problems: Problem[] = [];
@@ -199,6 +207,7 @@ export function defineConverseApp(dir: string, code: { tools: Record<string, Too
     ...(code.pages !== undefined ? { pages: code.pages } : {}),
     ...(code.onText !== undefined ? { onText: code.onText } : {}),
     ...(code.recall !== undefined ? { recall: code.recall } : {}),
+    ...(code.hours !== undefined ? { hours: code.hours } : {}),
     ...(code.fresh !== undefined ? { fresh: code.fresh } : {}),
   };
 }

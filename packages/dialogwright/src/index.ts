@@ -237,6 +237,8 @@ export type { ToolImpl as ConverseToolImpl, Heard } from './converse/turn';
 // What an agent app's recall returns about the number calling, what it is asked with, and its time (docs/designs/2026-12-08-returning-callers.md).
 export type { CallerRecall, CallerRecallFn, RecallQuery } from './converse/recall';
 export { RECALL_TIMEOUT_MS } from './converse/recall';
+// An agent app's own opening hours (defineConverseApp's `hours`), in agent.yaml's business.open shape, asked on every turn.
+export type { OpenHours, ConverseHoursFn } from './converse/state';
 export type { ConverseTraceRecord } from './converse/trace';
 export type { RunningServer, ServerOverrides, Sidecars } from './server/index';
 export { appPagesBase, mountAppPages, routeOwns, validateRoutes } from './server/appRoutes';

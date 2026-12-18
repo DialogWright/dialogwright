@@ -105,6 +105,8 @@ export function converseTestCall(made: ConverseApp, o: ConverseTestCallOptions):
     env: (name) => (Object.hasOwn(env, name) ? env[name] : undefined),
     // The app's recall, asked on the start turn where the call has a number (callerNumber).
     ...(app.recall !== undefined ? { recall: app.recall } : {}),
+    // The app's own opening hours, asked on every turn.
+    ...(app.hours !== undefined ? { hours: app.hours } : {}),
     ...(o.recallTimeoutMs !== undefined ? { recallTimeoutMs: o.recallTimeoutMs } : {}),
   };
   let state = newConverseState({

@@ -1,4 +1,4 @@
-import { isOpen, type HoursSchedule } from '../core/hours';
+import { hoursProblems, isOpen, type HoursSchedule } from '../core/hours';
 import { defaultTimeZone } from '../core/localDate';
 import type { Seen } from './actions';
 import type { AgentBusiness } from './business/schema';
@@ -174,6 +174,45 @@ export function businessZone(b: AgentBusiness): string {
 export function openSchedule(b: AgentBusiness): HoursSchedule | null {
   const open = b.business.open;
   return open === undefined ? null : { timezone: businessZone(b), weekly: open.weekly, ...(open.closed !== undefined ? { closed: open.closed } : {}) };
+}
+
+/**
+ * A business's opening hours, in agent.yaml `business.open`'s shape: day names (mon ... sun) or ranges of them
+ * (mon-fri) to lists of HH:MM-HH:MM ranges in 24-hour time, and the dates (YYYY-MM-DD) it is closed all day, in
+ * the business's time zone. What an app's own hours return (defineConverseApp's `hours`).
+ */
+export interface OpenHours {
+  weekly: Record<string, string[]>;
+  closed?: string[];
+}
+
+/**
+ * An app's own opening hours, asked on every turn (synchronously, so a turn never waits on them): the hours an owner
+ * keeps where the app's code reads them (its own page, its settings), or null to keep agent.yaml's `business.open`.
+ */
+export type ConverseHoursFn = () => OpenHours | null;
+
+/**
+ * The business for one turn with the app's own hours (ConverseDeps.hours) in place of agent.yaml's `business.open`,
+ * where they are given and valid in the business's zone (core/hours.ts hoursProblems, as agent.yaml's are checked).
+ * Null keeps agent.yaml's; hours that throw or are not valid keep agent.yaml's too, and say why (`problem`), for the
+ * server's log: never the call's failure.
+ */
+export function businessWithHours(b: AgentBusiness, hours: ConverseHoursFn): { business: AgentBusiness; problem?: string } {
+  let got: unknown;
+  try {
+    got = hours();
+  } catch (e) {
+    return { business: b, problem: `the app's hours failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (got === null) return { business: b };
+  const o = (typeof got === 'object' && got !== null ? got : {}) as { weekly?: unknown; closed?: unknown };
+  const problems = hoursProblems({ timezone: businessZone(b), weekly: o.weekly as Record<string, string[]>, ...(o.closed !== undefined ? { closed: o.closed as string[] } : {}) });
+  const first = problems[0];
+  if (first !== undefined) return { business: b, problem: `the app's hours are not valid: ${first.path.join('.')} ${first.message}` };
+  const weekly = Object.fromEntries(Object.entries(o.weekly as Record<string, string[]>).map(([day, ranges]) => [day, [...ranges]]));
+  const open = { weekly, ...(o.closed !== undefined ? { closed: [...(o.closed as string[])] } : {}) };
+  return { business: { ...b, business: { ...b.business, open } } };
 }
 
 /** Whether the business is open at `nowMs`; undefined where agent.yaml gives no opening hours. */

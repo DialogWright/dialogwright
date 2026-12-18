@@ -403,8 +403,8 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
   };
 
   /**
-   * A turn's dependencies: the app's (its recall, asked on the start turn where the call has a number), each trace record
-   * written to the call's own trace, and the server's log.
+   * A turn's dependencies: the app's (its recall, asked on the start turn where the call has a number, and its own hours,
+   * asked on every turn), each trace record written to the call's own trace, and the server's log.
    */
   const turnDeps = (app: ConverseApp, e: ConverseCallEntry): ConverseDeps => {
     const made = deps.converseDeps(app, e.callSid);
@@ -413,6 +413,7 @@ export function converseVoiceRuntime(deps: ConverseVoiceDeps): ConverseVoiceRunt
       trace: (r) => e.trace.write(r),
       ...(claimsRead !== undefined ? { onClaimsRead: claimsRead } : {}),
       ...(made.recall === undefined && app.recall !== undefined ? { recall: app.recall } : {}),
+      ...(made.hours === undefined && app.hours !== undefined ? { hours: app.hours } : {}),
       ...(made.log === undefined && deps.log !== undefined ? { log: deps.log } : {}),
     };
   };

@@ -135,7 +135,7 @@ function fakeIo(entry: ConverseCallEntry) {
   return { io, sent, records, saves, published, kept, finished: () => finished };
 }
 
-function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore; recall?: ConverseApp['recall']; minSpeechMs?: number | 'default' }) {
+function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?: JevClient; before?: Record<string, () => Promise<void>>; hooks?: Pick<Parameters<typeof converseVoiceRuntime>[0], 'onTurnEnd' | 'onClaimsRead'>; appending?: (d: AuditDraft, rows: readonly AuditDraft[]) => void; business?: (b: AgentBusiness) => AgentBusiness; consentStore?: ConsentStore; recall?: ConverseApp['recall']; hours?: ConverseApp['hours']; minSpeechMs?: number | 'default' }) {
   const { app, calendar, booked } = converseFixture();
   const rows: AuditDraft[] = [];
   const audit: AuditSink = {
@@ -169,7 +169,9 @@ function harness(o: { model: ConverseModel; provider?: 'twilio' | 'telnyx'; jev?
   // The business a test gives is the app's, so the runtime's own reading of it (the silence wait) is the turn's.
   const business = o.business === undefined ? app : { ...app, business: o.business(app.business) };
   // The app's recall (ConverseApp.recall), where a test gives one: the runtime passes it to the turn.
-  const served = o.recall === undefined ? business : { ...business, recall: o.recall };
+  const recalled = o.recall === undefined ? business : { ...business, recall: o.recall };
+  // The app's own hours (ConverseApp.hours), where a test gives them: the runtime passes them to every turn.
+  const served = o.hours === undefined ? recalled : { ...recalled, hours: o.hours };
   const rt = converseVoiceRuntime({
     apps: new Map([[app.id, served]]),
     converseDeps: (a) => ({
@@ -229,6 +231,14 @@ describe('the converse voice runtime: a returning caller', () => {
     expect(h.entry.session.caller).toEqual({ number: '+15555550123', account: null, recalled: 'Called last week about a request.' });
     expect(h.traces[0]).toMatchObject({ recalled: true });
     expect(h.said()[0]!.token).toBe(GREETING);
+  });
+
+  it('the app\'s own hours are passed to the turn: asked, and closed by them', async () => {
+    const hours = vi.fn(() => ({ weekly: {} }));
+    const h = harness({ model: gatedModel([]), hours });
+    await h.rt.open(h.entry, { callerNumber: '+15555550123', provider: 'twilio' }, h.io);
+    expect(hours).toHaveBeenCalledTimes(1);
+    expect(h.traces[0]).toMatchObject({ open: false });
   });
 
   it('a call with no number (withheld) is never asked', async () => {

@@ -31,6 +31,12 @@ describe('defineConverseApp', () => {
     expect(Object.keys(app.tools)).toEqual(['availability', 'book', 'notify']);
   });
 
+  it('keeps the app\'s own hours where its code gives them, and has none where it does not', () => {
+    const hours = () => ({ weekly: { 'mon-fri': ['08:00-17:00'] }, closed: ['2026-12-25'] });
+    expect(defineConverseApp(dir, { tools: { availability: noop, book: noop, notify: noop }, hours }).hours).toBe(hours);
+    expect(Object.hasOwn(defineConverseApp(dir, { tools: { availability: noop, book: noop, notify: noop } }), 'hours')).toBe(false);
+  });
+
   it('refuses an action with no code, and code for no action', () => {
     expect(() => defineConverseApp(dir, { tools: { availability: noop, book: noop } })).toThrow(/"notify" has no code/);
     expect(() => defineConverseApp(dir, { tools: { availability: noop, book: noop, notify: noop, cancel: noop } })).toThrow(/"cancel" is no action/);

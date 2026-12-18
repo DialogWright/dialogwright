@@ -161,7 +161,7 @@ interface Harness {
   run(s: ConverseState, input: Input): Promise<ConverseState>;
 }
 
-function harness(turns: FakeTurn[], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead']; consentStore?: ConsentStore } = {}): Harness {
+function harness(turns: FakeTurn[], o: { now?: Date; reading?: { yes: number; no: number; change?: number; wrappingUp?: number; onlyChecking?: number; agreesToTexts?: number }; edit?: (t: string) => string; model?: ConverseModel; tools?: ConverseDeps['tools']; jev?: Harness['jev']; jevTimeoutMs?: number; onClaimsRead?: ConverseDeps['onClaimsRead']; consentStore?: ConsentStore; hours?: ConverseDeps['hours']; log?: ConverseDeps['log'] } = {}): Harness {
   const b = business(o.edit);
   const model = (o.model ?? fakeModel(turns)) as Harness['model'];
   const calendar = fakeCalendar({ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], windows: [{ name: 'morning', label: 'by noon', capacity: 1 }, { name: 'afternoon', label: 'by five', capacity: 1 }], now: () => o.now ?? NOW, timeZone: businessZone(b) });
@@ -214,6 +214,8 @@ function harness(turns: FakeTurn[], o: { now?: Date; reading?: { yes: number; no
     jevTimeoutMs: o.jevTimeoutMs ?? 1000,
     ...(o.onClaimsRead !== undefined ? { onClaimsRead: o.onClaimsRead } : {}),
     ...(o.consentStore !== undefined ? { consentStore: o.consentStore } : {}),
+    ...(o.hours !== undefined ? { hours: o.hours } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
   };
   return { deps, model, rows, said, held, ended, traces, calendar, notified, calledBack, jev, out, run: (s, input) => converseTurn(s, input, deps, out) };
 }
@@ -331,6 +333,62 @@ describe('converseTurn: after hours', () => {
     let s = await h.run(fresh(), { kind: 'start' });
     s = await h.run(s, { kind: 'text', text: 'hi' });
     expect(h.model.requests[0]!.system).toContain('The business is closed now; it next opens tomorrow (Thursday, November 12) at 8:00 am.');
+  });
+  describe('the app\'s own hours (ConverseDeps.hours)', () => {
+    it('today closed by the app\'s hours: the after-hours greeting by day, and the model told it is closed', async () => {
+      const asked = vi.fn(() => ({ weekly: { 'mon-fri': ['08:00-17:00'] }, closed: ['2026-11-11'] }));
+      const h = harness([[text('We are closed today.'), done()]], { edit: hours, hours: asked });
+      let s = await h.run(fresh(), { kind: 'start' });
+      expect(h.said).toEqual([[AFTER, true]]);
+      expect(h.traces[0]).toMatchObject({ open: false });
+      s = await h.run(s, { kind: 'text', text: 'hi' });
+      expect(h.model.requests[0]!.system).toContain('The business is closed now; it next opens tomorrow (Thursday, November 12) at 8:00 am.');
+      // Asked on every turn, so a change the owner makes reaches a call in progress.
+      expect(asked).toHaveBeenCalledTimes(2);
+    });
+    it('the app\'s weekly hours are the ones used, not agent.yaml\'s', async () => {
+      const late = harness([[text('Hello.'), done()]], { edit: hours, hours: () => ({ weekly: { 'mon-fri': ['12:00-22:00'] } }) });
+      let s = await late.run(fresh(), { kind: 'start' });
+      expect(late.said).toEqual([[AFTER, true]]);
+      s = await late.run(s, { kind: 'text', text: 'hi' });
+      expect(late.model.requests[0]!.system).toContain('The business is closed now; it next opens today at 12:00 pm.');
+      // At night by agent.yaml's hours, and open by the app's.
+      const night = harness([], { edit: hours, now: NIGHT, hours: () => ({ weekly: { wed: ['20:00-24:00'] } }) });
+      await night.run(fresh(), { kind: 'start' });
+      expect(night.said).toEqual([['Example Menders, how can I help?', true]]);
+      expect(night.traces[0]).toMatchObject({ open: true });
+    });
+    it('null keeps agent.yaml\'s hours', async () => {
+      const day = harness([], { edit: hours, hours: () => null });
+      await day.run(fresh(), { kind: 'start' });
+      expect(day.said).toEqual([['Example Menders, how can I help?', true]]);
+      const night = harness([], { edit: hours, now: NIGHT, hours: () => null });
+      await night.run(fresh(), { kind: 'start' });
+      expect(night.said).toEqual([[AFTER, true]]);
+    });
+    it('hours that throw keep agent.yaml\'s, logged once, and the call goes on', async () => {
+      const logged: string[] = [];
+      const h = harness([], { edit: hours, log: (l) => void logged.push(l), hours: () => { throw new Error('settings unreadable'); } });
+      await h.run(fresh(), { kind: 'start' });
+      expect(h.said).toEqual([['Example Menders, how can I help?', true]]);
+      expect(logged).toEqual(["call-1: the app's hours failed: settings unreadable; agent.yaml's business.open kept"]);
+    });
+    it('hours that are not valid keep agent.yaml\'s, logged once with the first problem', async () => {
+      const logged: string[] = [];
+      const h = harness([], { edit: hours, log: (l) => void logged.push(l), hours: () => ({ weekly: { 'mon-sun': ['25:00-26:00'] }, closed: ['2026-11-11'] }) });
+      await h.run(fresh(), { kind: 'start' });
+      expect(h.said).toEqual([['Example Menders, how can I help?', true]]);
+      expect(h.traces[0]).toMatchObject({ open: true });
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatch(/^call-1: the app's hours are not valid: weekly\.mon-sun\.0 "25:00-26:00" is not a time range; agent\.yaml's business\.open kept$/);
+    });
+    it('an app with no business.open in agent.yaml: the app\'s hours tell the model whether it is open', async () => {
+      const h = harness([[text('Hello.'), done()]], { now: NIGHT, hours: () => ({ weekly: { 'mon-fri': ['08:00-17:00'] } }) });
+      let s = await h.run(fresh(), { kind: 'start' });
+      expect(h.traces[0]).toMatchObject({ open: false });
+      s = await h.run(s, { kind: 'text', text: 'hi' });
+      expect(h.model.requests[0]!.system).toContain('The business is closed now; it next opens tomorrow (Thursday, November 12) at 8:00 am.');
+    });
   });
   it('overrides a journey\'s start greeting at night', async () => {
     const OWN = 'Example Menders. Which day would you like a visit for the account?';
