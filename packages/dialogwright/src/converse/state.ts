@@ -184,6 +184,8 @@ export function openSchedule(b: AgentBusiness): HoursSchedule | null {
 export interface OpenHours {
   weekly: Record<string, string[]>;
   closed?: string[];
+  /** The hours in the business's own words, in place of agent.yaml's `business.hours` (what the model may say of them). */
+  said?: string;
 }
 
 /**
@@ -206,13 +208,14 @@ export function businessWithHours(b: AgentBusiness, hours: ConverseHoursFn): { b
     return { business: b, problem: `the app's hours failed: ${e instanceof Error ? e.message : String(e)}` };
   }
   if (got === null) return { business: b };
-  const o = (typeof got === 'object' && got !== null ? got : {}) as { weekly?: unknown; closed?: unknown };
+  const o = (typeof got === 'object' && got !== null ? got : {}) as { weekly?: unknown; closed?: unknown; said?: unknown };
   const problems = hoursProblems({ timezone: businessZone(b), weekly: o.weekly as Record<string, string[]>, ...(o.closed !== undefined ? { closed: o.closed as string[] } : {}) });
   const first = problems[0];
   if (first !== undefined) return { business: b, problem: `the app's hours are not valid: ${first.path.join('.')} ${first.message}` };
   const weekly = Object.fromEntries(Object.entries(o.weekly as Record<string, string[]>).map(([day, ranges]) => [day, [...ranges]]));
   const open = { weekly, ...(o.closed !== undefined ? { closed: [...(o.closed as string[])] } : {}) };
-  return { business: { ...b, business: { ...b.business, open } } };
+  const said = typeof o.said === 'string' && o.said.trim() !== '' ? { hours: o.said.trim() } : {};
+  return { business: { ...b, business: { ...b.business, open, ...said } } };
 }
 
 /** Whether the business is open at `nowMs`; undefined where agent.yaml gives no opening hours. */

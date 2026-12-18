@@ -358,6 +358,17 @@ describe('converseTurn: after hours', () => {
       expect(night.said).toEqual([['Example Menders, how can I help?', true]]);
       expect(night.traces[0]).toMatchObject({ open: true });
     });
+    it('the app\'s own words for its hours replace agent.yaml\'s business.hours in what the model is told', async () => {
+      const h = harness([[text('Hello.'), done()]], { edit: hours, hours: () => ({ weekly: { 'mon-fri': ['12:00-22:00'] }, said: 'Weekdays, noon to 10 p.m.' }) });
+      let s = await h.run(fresh(), { kind: 'start' });
+      s = await h.run(s, { kind: 'text', text: 'when are you open?' });
+      expect(h.model.requests[0]!.system).toContain('Hours: Weekdays, noon to 10 p.m.');
+      // Without words of its own, agent.yaml's stay.
+      const plain = harness([[text('Hello.'), done()]], { edit: hours, hours: () => ({ weekly: { 'mon-fri': ['12:00-22:00'] } }) });
+      let p = await plain.run(fresh(), { kind: 'start' });
+      p = await plain.run(p, { kind: 'text', text: 'when are you open?' });
+      expect(plain.model.requests[0]!.system).not.toContain('Weekdays, noon to 10 p.m.');
+    });
     it('null keeps agent.yaml\'s hours', async () => {
       const day = harness([], { edit: hours, hours: () => null });
       await day.run(fresh(), { kind: 'start' });
